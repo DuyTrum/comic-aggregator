@@ -2,7 +2,7 @@ import { isDevMode } from '@angular/core';
 import { Capacitor } from '@capacitor/core';
 
 const CUSTOM_API_URL_KEY = 'comaggref_api_url';
-export const DEFAULT_CLOUD_API_URL = 'https://comic-aggregator-duy-trum.loca.lt';
+export const DEFAULT_CLOUD_API_URL = 'https://comic-aggregator-node.onrender.com';
 
 export function isNativeMobile(): boolean {
   try {
