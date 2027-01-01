@@ -102,8 +102,18 @@ public class HistoryController {
         readingHistoryRepository.save(history);
 
         // Synchronize with UserLibrary to mark unreadCount as 0 if they read the latest chapter
+        String strippedId = stripSourcePrefix(comicId);
+        String prefixedId = source + "::" + strippedId;
         Optional<UserLibrary> libOpt = userLibraryRepository
                 .findByUserIdAndComicIdOnSourceAndSourceName(user.getId(), comicId, source);
+        if (libOpt.isEmpty() && !prefixedId.equals(comicId)) {
+            libOpt = userLibraryRepository
+                    .findByUserIdAndComicIdOnSourceAndSourceName(user.getId(), prefixedId, source);
+        }
+        if (libOpt.isEmpty() && !strippedId.equals(comicId)) {
+            libOpt = userLibraryRepository
+                    .findByUserIdAndComicIdOnSourceAndSourceName(user.getId(), strippedId, source);
+        }
         if (libOpt.isPresent()) {
             UserLibrary libItem = libOpt.get();
             if (libItem.getLatestChapterTitle() != null) {
@@ -158,6 +168,12 @@ public class HistoryController {
         readingHistoryRepository.deleteAll(historyList);
 
         return ResponseEntity.ok(Map.of("message", "All history cleared successfully"));
+    }
+
+    private static String stripSourcePrefix(String id) {
+        if (id == null) return "";
+        int idx = id.indexOf("::");
+        return idx >= 0 ? id.substring(idx + 2) : id;
     }
 
     private static double parseChapterNumber(String title) {

@@ -8,9 +8,10 @@ services:
     ports:
       - "8080:8080"
     environment:
-      - SPRING_DATASOURCE_URL=jdbc:postgresql://ep-royal-resonance-aquste56-pooler.c-8.us-east-1.aws.neon.tech/neondb?sslmode=require&channel_binding=require
-      - SPRING_DATASOURCE_USERNAME=neondb_owner
-      - SPRING_DATASOURCE_PASSWORD=npg_7NhPdBM5Xues
+      - SPRING_DATASOURCE_URL=${SPRING_DATASOURCE_URL:-jdbc:postgresql://host.docker.internal:5432/comic_aggregator}
+      - SPRING_DATASOURCE_USERNAME=${SPRING_DATASOURCE_USERNAME:-postgres}
+      - SPRING_DATASOURCE_PASSWORD=${SPRING_DATASOURCE_PASSWORD:-postgres}
+      - APP_JWT_SECRET=${APP_JWT_SECRET:-dev-only-jwt-secret-change-me-in-production-at-least-64-characters-long}
       - APP_CACHE_DIR=/app/image_cache
       - APP_EXTENSIONS_DIR=/app/extensions
       - APP_SCRAPER_RUNNER_PATH=/app/scraper/runner.js

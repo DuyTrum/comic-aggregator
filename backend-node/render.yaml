@@ -15,8 +15,12 @@ services:
       - key: JWT_SECRET
         sync: false
       - key: EXTENSIONS_DIR
-        value: ./extensions
+        value: ../backend/extensions
       - key: CACHE_DIR
         value: /tmp/image_cache
       - key: DOWNLOAD_DIR
         value: /tmp/downloads
+      - key: ALLOWED_ORIGIN
+        sync: false
+      - key: GEMINI_API_KEY
+        sync: false

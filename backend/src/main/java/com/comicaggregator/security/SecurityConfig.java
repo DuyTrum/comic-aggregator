@@ -66,10 +66,14 @@ public class SecurityConfig {
     @Bean
     public CorsConfigurationSource corsConfigurationSource() {
         CorsConfiguration configuration = new CorsConfiguration();
-        // Cho phép tất cả origins từ localhost, 127.0.0.1 và Vercel
+        // Cho phép origins từ localhost, 127.0.0.1, Capacitor Android/iOS và Vercel
         configuration.setAllowedOriginPatterns(List.of(
                 "http://localhost:*",
+                "http://localhost",
+                "https://localhost",
                 "http://127.0.0.1:*",
+                "capacitor://localhost",
+                "ionic://localhost",
                 "https://*.vercel.app"
         ));
         configuration.setAllowedMethods(List.of("GET", "POST", "PUT", "DELETE", "OPTIONS"));

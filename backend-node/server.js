@@ -23,23 +23,30 @@ const DOWNLOAD_DIR = path.resolve(__dirname, process.env.DOWNLOAD_DIR || '../bac
 
 const app = express();
 
-// Allow localhost, 127.0.0.1, LAN IPs, Capacitor Android/iOS origins, and Vercel
+// Allow localhost, 127.0.0.1, LAN IPs, Capacitor Android/iOS origins, Vercel, and configured custom origins
+const extraAllowedOrigins = new Set(
+  String(process.env.ALLOWED_ORIGINS || process.env.ALLOWED_ORIGIN || '')
+    .split(',')
+    .map((o) => o.trim().replace(/\/$/, ''))
+    .filter(Boolean)
+);
+
 app.use(
   cors({
     origin: (origin, callback) => {
       if (!origin) return callback(null, true);
+      const normalized = origin.replace(/\/$/, '');
       const allowed =
-        /^https?:\/\/(localhost|127\.0\.0\.1|192\.168\.\d+\.\d+|10\.\d+\.\d+\.\d+)(:\d+)?$/i.test(origin) ||
-        /^https:\/\/.*\.vercel\.app$/i.test(origin) ||
-        /^(capacitor|ionic):\/\/localhost$/i.test(origin) ||
-        origin === 'https://localhost' ||
-        origin === 'http://localhost';
+        /^https?:\/\/(localhost|127\.0\.0\.1|192\.168\.\d+\.\d+|10\.\d+\.\d+\.\d+|172\.(1[6-9]|2\d|3[0-1])\.\d+\.\d+)(:\d+)?$/i.test(normalized) ||
+        /^https:\/\/[a-z0-9-]+\.vercel\.app$/i.test(normalized) ||
+        /^https:\/\/[a-z0-9-]+\.loca\.lt$/i.test(normalized) ||
+        /^https:\/\/[a-z0-9-]+\.onrender\.com$/i.test(normalized) ||
+        /^(capacitor|ionic):\/\/localhost$/i.test(normalized) ||
+        normalized === 'https://localhost' ||
+        normalized === 'http://localhost' ||
+        extraAllowedOrigins.has(normalized);
       if (allowed) return callback(null, true);
-      // Still allow configured custom frontend origin
-      if (process.env.ALLOWED_ORIGIN && origin === process.env.ALLOWED_ORIGIN) {
-        return callback(null, true);
-      }
-      return callback(null, true);
+      return callback(null, false);
     },
     credentials: true,
     exposedHeaders: ['Authorization'],

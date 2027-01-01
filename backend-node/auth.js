@@ -1,9 +1,16 @@
 const jwt = require('jsonwebtoken');
 const { pool } = require('./db');
 
-const JWT_SECRET =
-  process.env.JWT_SECRET ||
-  '9a4f2c8d3e71b5d6e2a8c3f7b9a5e1d2c3b4a5f6e7d8c9b0a1b2c3d4e5f6a7b8';
+const DEV_FALLBACK_JWT_SECRET =
+  'dev-only-jwt-secret-change-me-in-production-at-least-64-characters-long';
+
+const JWT_SECRET = (process.env.JWT_SECRET || '').trim() || (() => {
+  if (process.env.NODE_ENV === 'production') {
+    throw new Error('[Auth] JWT_SECRET environment variable is required in production');
+  }
+  console.warn('[Auth] JWT_SECRET is not set; using development-only fallback secret.');
+  return DEV_FALLBACK_JWT_SECRET;
+})();
 const JWT_EXPIRATION_MS = parseInt(process.env.JWT_EXPIRATION_MS || '86400000', 10);
 
 function generateToken(username) {

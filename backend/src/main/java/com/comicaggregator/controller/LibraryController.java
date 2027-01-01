@@ -48,15 +48,15 @@ public class LibraryController {
         List<UserLibrary> library = userLibraryRepository.findByUserId(user.getId());
         List<ReadingHistory> histories = readingHistoryRepository.findByUserIdOrderByUpdatedAtDesc(user.getId());
         
-        // Map histories by comicId and source for quick lookup
+        // Map histories by normalized comicId and source for quick lookup
         Map<String, ReadingHistory> historyMap = new HashMap<>();
         for (ReadingHistory h : histories) {
-            String key = h.getSource() + "::" + h.getComicId();
+            String key = h.getSource() + "::" + stripSourcePrefix(h.getComicId());
             historyMap.putIfAbsent(key, h); // Keep the newest one if multiple
         }
         
         List<LibraryItemDto> dtos = library.stream().map(item -> {
-            String key = item.getSourceName() + "::" + item.getComicIdOnSource();
+            String key = item.getSourceName() + "::" + stripSourcePrefix(item.getComicIdOnSource());
             ReadingHistory history = historyMap.get(key);
             
             String lastReadChapterId = history != null ? history.getChapterId() : null;
@@ -129,10 +129,10 @@ public class LibraryController {
         List<UserLibrary> library = userLibraryRepository.findByUserId(user.getId());
         List<ReadingHistory> histories = readingHistoryRepository.findByUserIdOrderByUpdatedAtDesc(user.getId());
         
-        // Map histories by comicId and source for lookup
+        // Map histories by normalized comicId and source for lookup
         Map<String, ReadingHistory> historyMap = new HashMap<>();
         for (ReadingHistory h : histories) {
-            String key = h.getSource() + "::" + h.getComicId();
+            String key = h.getSource() + "::" + stripSourcePrefix(h.getComicId());
             historyMap.putIfAbsent(key, h);
         }
         
@@ -145,8 +145,9 @@ public class LibraryController {
         List<CompletableFuture<Void>> futures = library.stream()
             .map(item -> CompletableFuture.runAsync(() -> {
                 try {
-                    // Fetch comic details which contains the chapters list
-                    String detailJson = scraperService.runExtension(item.getSourceName(), "getDetail", Map.of("comicId", item.getComicIdOnSource()));
+                    // Fetch comic details which contains the chapters list (strip optional Source:: prefix)
+                    String realComicId = stripSourcePrefix(item.getComicIdOnSource());
+                    String detailJson = scraperService.runExtension(item.getSourceName(), "getDetail", Map.of("comicId", realComicId));
                     Map<String, Object> detailMap = objectMapper.readValue(detailJson, Map.class);
                     List<Map<String, Object>> chaptersList = (List<Map<String, Object>>) detailMap.get("chapters");
                     
@@ -167,7 +168,7 @@ public class LibraryController {
                         item.setLastCheckedAt(LocalDateTime.now());
                         
                         // Calculate unread count comparing with history
-                        String key = item.getSourceName() + "::" + item.getComicIdOnSource();
+                        String key = item.getSourceName() + "::" + realComicId;
                         ReadingHistory history = historyMap.get(key);
                         if (history != null) {
                             double readNum = parseChapterNumber(history.getChapterTitle());
@@ -197,6 +198,12 @@ public class LibraryController {
         
         // Now return the updated list
         return getLibrary();
+    }
+
+    private static String stripSourcePrefix(String id) {
+        if (id == null) return "";
+        int idx = id.indexOf("::");
+        return idx >= 0 ? id.substring(idx + 2) : id;
     }
 
     private static double parseChapterNumber(String title) {
