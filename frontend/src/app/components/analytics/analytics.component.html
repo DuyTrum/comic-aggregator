@@ -121,8 +121,8 @@
         <p class="chart-subtitle">Danh sách 3 bộ truyện bạn vừa đọc gần đây nhất.</p>
 
         <div class="recent-grid mt-3">
-          <div *ngFor="let item of recentReads()" class="recent-card card-glass" [routerLink]="['/comic', item.source + '::' + item.comicId]">
-            <img [src]="item.comicCover" [alt]="item.comicTitle" class="recent-cover">
+          <div *ngFor="let item of recentReads()" class="recent-card card-glass" [routerLink]="['/comic', getComicRouteId(item)]">
+            <img [appSmartImg]="item.comicCover" [alt]="item.comicTitle" class="recent-cover">
             <div class="recent-info">
               <h4 class="recent-title">{{ item.comicTitle }}</h4>
               <p class="recent-chapter">Đang đọc: {{ item.lastChapterTitle }}</p>

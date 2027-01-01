@@ -2,6 +2,7 @@ import { Component, OnInit } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { Router, RouterLink } from '@angular/router';
 import { ComicService } from '../../services/comic.service';
+import { SmartImgDirective } from '../../directives/smart-img.directive';
 
 export interface DownloadedComic {
   comicId: string;
@@ -18,7 +19,7 @@ export interface DownloadedComic {
 @Component({
   selector: 'app-downloads',
   standalone: true,
-  imports: [CommonModule, RouterLink],
+  imports: [CommonModule, RouterLink, SmartImgDirective],
   templateUrl: './downloads.component.html',
   styleUrls: ['./downloads.component.css']
 })

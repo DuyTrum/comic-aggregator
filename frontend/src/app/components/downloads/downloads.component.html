@@ -25,7 +25,7 @@
     <div *ngFor="let comic of groupedDownloads" class="comic-download-card card-glass">
       <div class="comic-card-header" (click)="goToDetail(comic.comicId)">
         <div class="cover-wrapper">
-          <img [src]="comic.comicCover" [alt]="comic.comicTitle" class="comic-cover" />
+          <img [appSmartImg]="comic.comicCover" [alt]="comic.comicTitle" class="comic-cover" />
           <span class="source-badge">{{ comic.source }}</span>
         </div>
         <div class="comic-info">

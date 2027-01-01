@@ -1,8 +1,9 @@
 import { Injectable, signal } from '@angular/core';
 import { HttpClient } from '@angular/common/http';
-import { Observable, of, tap, catchError } from 'rxjs';
+import { Observable, of, from, forkJoin, tap, catchError, map, timeout } from 'rxjs';
 import { AuthService } from './auth.service';
-import { API_BASE_URL } from '../config';
+import { getApiBaseUrl, isNativeMobile } from '../config';
+import { NativeScraperService } from './native-scraper.service';
 
 export interface Comic {
   id: string;
@@ -13,6 +14,7 @@ export interface Comic {
   author: string;
   status: string;
   tags: string[];
+  originalUrl?: string;
 }
 
 export interface Chapter {
@@ -37,12 +39,26 @@ export interface ReadingProgress {
   providedIn: 'root'
 })
 export class ComicService {
-  private proxyUrl = `${API_BASE_URL}/api/proxy`;
-  private libraryUrl = `${API_BASE_URL}/api/library`;
-  private historyUrl = `${API_BASE_URL}/api/history`;
-  private downloadUrl = `${API_BASE_URL}/api/download`;
+  private get baseUrl(): string {
+    return getApiBaseUrl();
+  }
+  private get proxyUrl(): string {
+    return `${this.baseUrl}/api/proxy`;
+  }
+  private get libraryUrl(): string {
+    return `${this.baseUrl}/api/library`;
+  }
+  private get historyUrl(): string {
+    return `${this.baseUrl}/api/history`;
+  }
+  private get downloadUrl(): string {
+    return `${this.baseUrl}/api/download`;
+  }
 
-  // Premium mock data for immediate UI rendering & verification
+  // Short-lived in-memory cache so getChapters() after getComicDetail() avoids double fetch on mobile
+  private nativeDetailCache = new Map<string, { detail: Comic & { chapters: Chapter[] }; ts: number }>();
+
+  // Premium mock data fallback when offline / unreachable
   private mockComics: Comic[] = [
     {
       id: 'solo-leveling',
@@ -107,38 +123,115 @@ export class ComicService {
   currentSource = signal<string>('MangaDex');
   totalUnreadCount = signal<number>(0);
 
-  constructor(private http: HttpClient, private authService: AuthService) {}
+  constructor(
+    private http: HttpClient,
+    private authService: AuthService,
+    private nativeScraper: NativeScraperService
+  ) {}
 
   getExtensions(): Observable<any[]> {
-    return this.http.get<any[]>(`${API_BASE_URL}/api/extensions`).pipe(
-      catchError(() => of([{ name: 'MangaDex', version: '1.0.0' }]))
+    if (isNativeMobile()) {
+      return of(this.nativeScraper.getBuiltInExtensions());
+    }
+    return this.http.get<any[]>(`${this.baseUrl}/api/extensions`).pipe(
+      catchError(() => of(this.nativeScraper.getBuiltInExtensions()))
     );
   }
 
   loadExtension(url: string): Observable<any> {
-    return this.http.post(`${API_BASE_URL}/api/extensions/load`, { url }, { headers: this.authService.getAuthHeaders() });
+    return this.http.post(`${this.baseUrl}/api/extensions/load`, { url }, { headers: this.authService.getAuthHeaders() });
   }
 
   deleteExtension(id: string): Observable<any> {
-    return this.http.delete(`${API_BASE_URL}/api/extensions/${id}`, { headers: this.authService.getAuthHeaders() });
+    return this.http.delete(`${this.baseUrl}/api/extensions/${id}`, { headers: this.authService.getAuthHeaders() });
   }
 
-  // Proxy wrapper for images to avoid CORS
+  // Proxy wrapper for images to avoid CORS & hotlink blocking
   getImageProxyUrl(originalUrl: string): string {
-    if (originalUrl.startsWith('http://localhost') || originalUrl.startsWith('data:')) {
+    if (!originalUrl) return '';
+    if (originalUrl.startsWith('http://localhost') || originalUrl.startsWith('data:') || originalUrl.startsWith('blob:')) {
+      return originalUrl;
+    }
+    // On native Android APK, SmartImgDirective loads images natively via CapacitorHttp with custom Referer
+    if (isNativeMobile()) {
       return originalUrl;
     }
     // MangaDex has no hotlinking protection, so we load directly from their CDN to speed up
     if (originalUrl.includes('mangadex.org')) {
       return originalUrl;
     }
-    return `${API_BASE_URL}/api/proxy/image?url=${encodeURIComponent(originalUrl)}`;
+    return `${this.baseUrl}/api/proxy/image?url=${encodeURIComponent(originalUrl)}`;
   }
 
-  // Browse list of comics
-  getComics(keyword?: string, filters?: { status?: string; genres?: string[]; sortBy?: string }): Observable<Comic[]> {
+  // Browse list of comics (supports single source or 'ALL' cross-source aggregation)
+  getComics(
+    keyword?: string,
+    filters?: { status?: string; genres?: string[]; sortBy?: string },
+    allSourceNames?: string[]
+  ): Observable<Comic[]> {
+    if (this.currentSource() === 'ALL') {
+      const names =
+        allSourceNames && allSourceNames.length > 0
+          ? allSourceNames
+          : this.nativeScraper.getBuiltInExtensions().map((e) => e.name);
+      return this.getComicsAcrossSources(names, keyword, filters);
+    }
+    return this.getComicsFromSource(this.currentSource(), keyword, filters);
+  }
+
+  /**
+   * Search a keyword simultaneously on every available source (used by AI matching & suggestions).
+   */
+  searchAllSources(keyword: string, sourceNames?: string[]): Observable<Comic[]> {
+    const names =
+      sourceNames && sourceNames.length > 0
+        ? sourceNames
+        : this.nativeScraper.getBuiltInExtensions().map((e) => e.name);
+    return this.getComicsAcrossSources(names, keyword);
+  }
+
+  private getComicsAcrossSources(
+    sourceNames: string[],
+    keyword?: string,
+    filters?: { status?: string; genres?: string[]; sortBy?: string }
+  ): Observable<Comic[]> {
+    const requests = sourceNames.map((src) =>
+      this.getComicsFromSource(src, keyword, filters, false).pipe(
+        timeout(10000),
+        catchError(() => of([] as Comic[]))
+      )
+    );
+    return forkJoin(requests).pipe(
+      map((lists) => {
+        // Interleave results round-robin so every source shows up near the top
+        const merged: Comic[] = [];
+        const maxLen = Math.max(0, ...lists.map((l) => l.length));
+        for (let i = 0; i < maxLen; i++) {
+          for (const list of lists) {
+            if (i < list.length) {
+              merged.push(list[i]);
+            }
+          }
+        }
+        return merged;
+      })
+    );
+  }
+
+  private getComicsFromSource(
+    sourceName: string,
+    keyword?: string,
+    filters?: { status?: string; genres?: string[]; sortBy?: string },
+    useMockOnError = true
+  ): Observable<Comic[]> {
+    if (isNativeMobile()) {
+      return from(this.nativeScraper.browse(sourceName, keyword, filters)).pipe(
+        catchError(() => of([]))
+      );
+    }
+
     const payload: any = {
-      source: this.currentSource(),
+      source: sourceName,
       query: keyword
     };
     if (filters) {
@@ -159,6 +252,7 @@ export class ComicService {
         });
       }),
       catchError(() => {
+        if (!useMockOnError) return of([]);
         const mock = keyword
           ? this.mockComics.filter(c => c.title.toLowerCase().includes(keyword.toLowerCase()))
           : this.mockComics;
@@ -175,7 +269,22 @@ export class ComicService {
   getComicDetail(id: string): Observable<Comic> {
     const parts = id.split('::');
     const sourceName = parts.length > 1 ? parts[0] : this.currentSource();
-    const realComicId = parts.length > 1 ? parts[1] : id;
+    const realComicId = parts.length > 1 ? parts.slice(1).join('::') : id;
+
+    if (isNativeMobile()) {
+      const cacheKey = `${sourceName}::${realComicId}`;
+      return from(this.nativeScraper.getDetail(sourceName, realComicId)).pipe(
+        tap(detail => {
+          this.nativeDetailCache.set(cacheKey, { detail, ts: Date.now() });
+        }),
+        catchError(() => {
+          const comic = this.mockComics.find(c => c.id === realComicId) || this.mockComics[0];
+          const copy = { ...comic };
+          if (!copy.id.includes('::')) copy.id = `${copy.source}::${copy.id}`;
+          return of(copy);
+        })
+      );
+    }
 
     return this.http.post<Comic>(`${this.proxyUrl}/detail`, {
       source: sourceName,
@@ -198,11 +307,24 @@ export class ComicService {
     );
   }
 
-  // Get chapters lists
+  // Get chapters list
   getChapters(comicId: string): Observable<Chapter[]> {
     const parts = comicId.split('::');
     const sourceName = parts.length > 1 ? parts[0] : this.currentSource();
-    const realComicId = parts.length > 1 ? parts[1] : comicId;
+    const realComicId = parts.length > 1 ? parts.slice(1).join('::') : comicId;
+
+    if (isNativeMobile()) {
+      const cacheKey = `${sourceName}::${realComicId}`;
+      const cached = this.nativeDetailCache.get(cacheKey);
+      if (cached && Date.now() - cached.ts < 60_000) {
+        return of(cached.detail.chapters || []);
+      }
+      return from(this.nativeScraper.getDetail(sourceName, realComicId)).pipe(
+        tap(detail => this.nativeDetailCache.set(cacheKey, { detail, ts: Date.now() })),
+        map(detail => detail.chapters || []),
+        catchError(() => of([]))
+      );
+    }
 
     return this.http.post<Chapter[]>(`${this.proxyUrl}/chapters`, {
       source: sourceName,
@@ -230,7 +352,13 @@ export class ComicService {
   getPages(comicId: string, chapterId: string): Observable<string[]> {
     const parts = comicId.split('::');
     const sourceName = parts.length > 1 ? parts[0] : this.currentSource();
-    const realComicId = parts.length > 1 ? parts[1] : comicId;
+    const realComicId = parts.length > 1 ? parts.slice(1).join('::') : comicId;
+
+    if (isNativeMobile()) {
+      return from(this.nativeScraper.getPages(sourceName, realComicId, chapterId)).pipe(
+        catchError(() => of([]))
+      );
+    }
 
     return this.http.post<string[]>(`${this.proxyUrl}/pages`, {
       source: sourceName,
@@ -367,15 +495,33 @@ export class ComicService {
   }
 
   getDownloadStatus(chapterId: string): Observable<any> {
-    return this.http.get(`${this.downloadUrl}/status/${chapterId}`);
+    if (isNativeMobile()) {
+      return this.http.get(`${this.downloadUrl}/status/${chapterId}`).pipe(
+        timeout(2000),
+        catchError(() => of({ status: 'NOT_DOWNLOADED' }))
+      );
+    }
+    return this.http.get(`${this.downloadUrl}/status/${chapterId}`).pipe(
+      catchError(() => of({ status: 'NOT_DOWNLOADED' }))
+    );
   }
 
   getDownloadedChapters(comicId: string): Observable<any[]> {
-    return this.http.get<any[]>(`${this.downloadUrl}/comic/${encodeURIComponent(comicId)}`);
+    if (isNativeMobile()) {
+      return this.http.get<any[]>(`${this.downloadUrl}/comic/${encodeURIComponent(comicId)}`).pipe(
+        timeout(2000),
+        catchError(() => of([]))
+      );
+    }
+    return this.http.get<any[]>(`${this.downloadUrl}/comic/${encodeURIComponent(comicId)}`).pipe(
+      catchError(() => of([]))
+    );
   }
 
   getDownloadedList(): Observable<any[]> {
-    return this.http.get<any[]>(`${this.downloadUrl}/list`);
+    return this.http.get<any[]>(`${this.downloadUrl}/list`).pipe(
+      catchError(() => of([]))
+    );
   }
 
   deleteDownloadedChapter(chapterId: string): Observable<any> {

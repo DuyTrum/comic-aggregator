@@ -2,14 +2,18 @@ import { Injectable } from '@angular/core';
 import { HttpClient } from '@angular/common/http';
 import { Observable } from 'rxjs';
 import { AuthService } from './auth.service';
-import { API_BASE_URL } from '../config';
+import { getApiBaseUrl } from '../config';
 
 @Injectable({
   providedIn: 'root'
 })
 export class AdminService {
-  private adminUrl = `${API_BASE_URL}/api/admin`;
-  private extensionUrl = `${API_BASE_URL}/api/extensions`;
+  private get adminUrl(): string {
+    return `${getApiBaseUrl()}/api/admin`;
+  }
+  private get extensionUrl(): string {
+    return `${getApiBaseUrl()}/api/extensions`;
+  }
 
   constructor(private http: HttpClient, private authService: AuthService) {}
 

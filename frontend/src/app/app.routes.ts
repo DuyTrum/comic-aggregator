@@ -12,6 +12,7 @@ import { HistoryComponent } from './components/history/history.component';
 import { AdminComponent } from './components/admin/admin.component';
 import { DownloadsComponent } from './components/downloads/downloads.component';
 import { AnalyticsComponent } from './components/analytics/analytics.component';
+import { AiAssistantComponent } from './components/ai-assistant/ai-assistant.component';
 
 const adminGuard = () => {
   const authService = inject(AuthService);
@@ -33,6 +34,7 @@ export const routes: Routes = [
   { path: 'history', component: HistoryComponent },
   { path: 'downloads', component: DownloadsComponent },
   { path: 'analytics', component: AnalyticsComponent },
+  { path: 'ai', component: AiAssistantComponent },
   { path: 'admin', component: AdminComponent, canActivate: [adminGuard] },
   { path: '**', redirectTo: '' }
 ];

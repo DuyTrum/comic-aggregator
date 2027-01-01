@@ -1,0 +1,337 @@
+<div class="ai-page-container">
+  <!-- Header & Gemini Key Status -->
+  <div class="ai-hero card-glass">
+    <div class="ai-hero-top">
+      <div class="ai-hero-title-group">
+        <h1>
+          <span class="material-symbols-outlined ai-sparkle">auto_awesome</span>
+          <span>Trợ Lý AI Truyện Tranh</span>
+        </h1>
+        <p>Gửi ảnh khung tranh (hoặc bấm <code>Ctrl + V</code>), mô tả cốt truyện mơ hồ, trò chuyện và nhận đề xuất hợp gu trên cả 7 nguồn.</p>
+      </div>
+
+      <button (click)="showKeyPanel = !showKeyPanel" class="btn-secondary key-toggle-btn">
+        <span class="material-symbols-outlined btn-icon">key</span>
+        <span>{{ aiService.isConfigured() ? 'Gemini: Đã kết nối' : 'Nhập Gemini Key' }}</span>
+        <span class="status-dot" [class.online]="aiService.isConfigured()"></span>
+      </button>
+    </div>
+
+    <!-- Collapsible Gemini API Key Setup Panel -->
+    <div *ngIf="showKeyPanel" class="key-panel">
+      <div class="key-panel-info">
+        <span class="material-symbols-outlined">shield_lock</span>
+        <div>
+          <strong>Cấu hình Google Gemini Flash (Miễn phí):</strong>
+          Lấy API Key miễn phí trong 10 giây tại
+          <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">Google AI Studio</a>.
+          Khóa chỉ lưu cục bộ trên máy bạn (hoặc trong <code>backend-node/.env</code>), hoàn toàn không tốn RAM chạy model.
+        </div>
+      </div>
+      <div class="key-input-row">
+        <input
+          type="password"
+          [(ngModel)]="apiKeyInput"
+          class="input-field"
+          placeholder="Dán Gemini API Key (AIzaSy...) vào đây..." />
+        <button (click)="saveKey()" class="btn-primary">Lưu Key</button>
+      </div>
+      <p *ngIf="keySavedMsg" class="key-saved-msg">{{ keySavedMsg }}</p>
+    </div>
+
+    <!-- Mode Tabs -->
+    <div class="ai-tabs">
+      <button (click)="switchTab('finder')" class="ai-tab-btn" [class.active]="activeTab === 'finder'">
+        <span class="material-symbols-outlined">image_search</span>
+        <span>Tìm bằng Ảnh &amp; Mô tả</span>
+      </button>
+      <button (click)="switchTab('chat')" class="ai-tab-btn" [class.active]="activeTab === 'chat'">
+        <span class="material-symbols-outlined">forum</span>
+        <span>Chat AI Truyện Tranh</span>
+      </button>
+      <button (click)="switchTab('foryou')" class="ai-tab-btn" [class.active]="activeTab === 'foryou'">
+        <span class="material-symbols-outlined">recommend</span>
+        <span>Đề xuất hợp gu</span>
+      </button>
+    </div>
+  </div>
+
+  <!-- ==================== TAB 1: IMAGE & PLOT FINDER ==================== -->
+  <section *ngIf="activeTab === 'finder'" class="ai-section">
+    <div class="finder-card card-glass">
+      <div class="finder-grid">
+        <!-- Image Drop / Paste / Upload Box -->
+        <div
+          class="dropzone"
+          [class.dragging]="isDragging"
+          [class.has-image]="finderImagePreview"
+          (dragover)="onDragOver($event)"
+          (dragleave)="onDragLeave($event)"
+          (drop)="onDrop($event)">
+
+          <ng-container *ngIf="!finderImagePreview; else previewTpl">
+            <span class="material-symbols-outlined drop-icon">add_photo_alternate</span>
+            <h3>Tải ảnh hoặc dán <code>Ctrl + V</code></h3>
+            <p>Ảnh chụp trang truyện, nhân vật, bìa truyện hoặc cắt từ TikTok/Facebook</p>
+            <label class="btn-secondary upload-btn">
+              <span class="material-symbols-outlined btn-icon">upload</span>
+              <span>Chọn ảnh từ máy</span>
+              <input type="file" accept="image/*" (change)="onFinderFileChange($event)" hidden />
+            </label>
+          </ng-container>
+
+          <ng-template #previewTpl>
+            <div class="preview-box">
+              <img [src]="finderImagePreview" alt="Preview" class="preview-img" />
+              <button (click)="clearFinderImage()" class="btn-remove-img" title="Xóa ảnh">
+                <span class="material-symbols-outlined">close</span>
+              </button>
+            </div>
+          </ng-template>
+        </div>
+
+        <!-- Plot / Character Description Input -->
+        <div class="description-box">
+          <label class="field-label">Hoặc diễn tả cốt truyện / nhân vật bạn nhớ:</label>
+          <textarea
+            [(ngModel)]="finderDescription"
+            rows="5"
+            class="textarea-field"
+            placeholder="Ví dụ: Main bị phản bội rồi trùng sinh về 10 năm trước, dùng ký ức tương lai leo tháp... (có thể kết hợp vừa gửi ảnh vừa ghi chú thêm)"></textarea>
+
+          <div class="sample-chips">
+            <span class="chip-hint">Thử nhanh:</span>
+            <button
+              *ngFor="let s of samplePrompts; let idx = index"
+              type="button"
+              (click)="useSamplePrompt(s)"
+              class="sample-chip">
+              Ví dụ {{ idx + 1 }}
+            </button>
+          </div>
+
+          <button (click)="runIdentify()" [disabled]="isIdentifying" class="btn-primary find-submit-btn">
+            <span class="material-symbols-outlined btn-icon" [class.rotating]="isIdentifying">
+              {{ isIdentifying ? 'progress_activity' : 'auto_awesome' }}
+            </span>
+            <span>{{ isIdentifying ? 'AI đang phân tích & dò 7 nguồn...' : 'Nhờ AI Tìm Truyện Ngay' }}</span>
+          </button>
+        </div>
+      </div>
+
+      <div *ngIf="finderError" class="ai-error">{{ finderError }}</div>
+    </div>
+
+    <!-- Finder Results -->
+    <div *ngIf="finderSummary || finderCandidates.length > 0" class="results-wrapper">
+      <div *ngIf="finderSummary" class="ai-summary-banner card-glass">
+        <span class="material-symbols-outlined">psychology</span>
+        <p>{{ finderSummary }}</p>
+      </div>
+
+      <div *ngFor="let cand of finderCandidates" class="candidate-card card-glass">
+        <div class="candidate-header">
+          <div>
+            <div class="cand-badges">
+              <span *ngIf="cand.confidence" class="confidence-badge">{{ cand.confidence }}% khớp</span>
+              <span *ngIf="cand.origin" class="origin-badge">{{ cand.origin }}</span>
+              <span *ngFor="let g of cand.genres" class="genre-pill">{{ g }}</span>
+            </div>
+            <h2 class="cand-title">{{ cand.titleVi }}</h2>
+            <p *ngIf="cand.titleAlt && cand.titleAlt !== cand.titleVi" class="cand-alt">{{ cand.titleAlt }}</p>
+          </div>
+          <button
+            *ngIf="!cand.isSearchingMatches && (!cand.matchedComics || cand.matchedComics.length === 0)"
+            (click)="findLiveMatchesForCandidate(cand)"
+            class="btn-secondary">
+            <span class="material-symbols-outlined btn-icon">travel_explore</span>
+            <span>Dò trên 7 nguồn</span>
+          </button>
+        </div>
+
+        <p class="cand-reason">{{ cand.reason }}</p>
+
+        <!-- Live Matched Comics across the 7 sources -->
+        <div *ngIf="cand.isSearchingMatches" class="matching-loader">
+          <span class="material-symbols-outlined rotating">progress_activity</span>
+          <span>Đang tìm bản đọc trên 7 nguồn truyện...</span>
+        </div>
+
+        <div *ngIf="!cand.isSearchingMatches && cand.matchedComics && cand.matchedComics.length > 0" class="matched-strip">
+          <h4 class="matched-label">Đọc ngay trên các nguồn tìm thấy:</h4>
+          <div class="mini-comics-grid">
+            <a *ngFor="let c of cand.matchedComics" [routerLink]="['/comic', c.id]" class="mini-comic-card">
+              <div class="mini-cover-wrap">
+                <img [appSmartImg]="c.coverUrl" [alt]="c.title" class="mini-cover" loading="lazy" />
+                <span class="mini-source">{{ c.source }}</span>
+              </div>
+              <span class="mini-title" [title]="c.title">{{ c.title }}</span>
+            </a>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ==================== TAB 2: FREE AI COMIC CHAT ==================== -->
+  <section *ngIf="activeTab === 'chat'" class="ai-section">
+    <div class="chat-card card-glass">
+      <div class="chat-quick-prompts">
+        <button (click)="sendChat('Gợi ý cho mình 4 bộ Manhwa hành động leo tháp / hệ thống cuốn nhất hiện nay')" class="sample-chip">
+          Manhwa hệ thống cuốn nhất
+        </button>
+        <button (click)="sendChat('Dựa vào các truyện mình đọc gần đây, gợi ý giúp mình 3 bộ hợp gu nhất')" class="sample-chip">
+          Gợi ý từ lịch sử đọc của mình
+        </button>
+        <button (click)="sendChat('Tìm truyện hài hước giải trí nhẹ nhàng đọc xả stress cuối ngày')" class="sample-chip">
+          Truyện hài xả stress
+        </button>
+      </div>
+
+      <div class="chat-messages">
+        <div *ngFor="let m of chatMessages" class="chat-bubble-row" [class.user]="m.role === 'user'">
+          <div class="chat-bubble">
+            <img *ngIf="m.imagePreview" [src]="m.imagePreview" alt="Attached" class="chat-attached-img" />
+            <p class="chat-text">{{ m.text }}</p>
+
+            <!-- Clickable 1-click Read chips for mentioned comics -->
+            <div *ngIf="m.suggestedComics && m.suggestedComics.length > 0" class="chat-suggested-chips">
+              <button
+                *ngFor="let sc of m.suggestedComics"
+                (click)="openQuickSearch(sc.titleVi, sc.query)"
+                class="btn-read-chip">
+                <span class="material-symbols-outlined">menu_book</span>
+                <span>Tìm đọc: {{ sc.titleVi }}</span>
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <div *ngIf="isChatting" class="chat-bubble-row">
+          <div class="chat-bubble typing-bubble">
+            <span class="material-symbols-outlined rotating">progress_activity</span>
+            <span>ComAggref AI đang suy nghĩ...</span>
+          </div>
+        </div>
+      </div>
+
+      <div *ngIf="chatError" class="ai-error">{{ chatError }}</div>
+
+      <div *ngIf="chatImagePreview" class="chat-img-staging">
+        <img [src]="chatImagePreview" alt="Staging" />
+        <button (click)="clearChatImage()" title="Gỡ ảnh">
+          <span class="material-symbols-outlined">close</span>
+        </button>
+      </div>
+
+      <form (ngSubmit)="sendChat()" class="chat-input-bar">
+        <label class="btn-icon-attach" title="Đính kèm ảnh trang truyện">
+          <span class="material-symbols-outlined">add_photo_alternate</span>
+          <input type="file" accept="image/*" (change)="onChatFileChange($event)" hidden />
+        </label>
+        <input
+          type="text"
+          [(ngModel)]="chatInput"
+          name="chatMsg"
+          class="input-field"
+          placeholder="Hỏi cốt truyện, dán ảnh Ctrl+V, hoặc nhờ tìm truyện theo gu..." />
+        <button type="submit" [disabled]="isChatting" class="btn-primary">
+          <span class="material-symbols-outlined">send</span>
+        </button>
+      </form>
+    </div>
+  </section>
+
+  <!-- ==================== TAB 3: PERSONALIZED FOR YOU ==================== -->
+  <section *ngIf="activeTab === 'foryou'" class="ai-section">
+    <div class="foryou-header card-glass">
+      <div>
+        <h2>Đề Xuất Hợp Gu Dành Riêng Cho Bạn</h2>
+        <p>{{ tasteSummary || 'AI phân tích các bộ truyện và thể loại bạn đã đọc để chọn ra những siêu phẩm tương đồng nhất.' }}</p>
+      </div>
+      <button (click)="loadPersonalRecommendations()" [disabled]="isRecommending" class="btn-primary">
+        <span class="material-symbols-outlined btn-icon" [class.rotating]="isRecommending">refresh</span>
+        <span>{{ isRecommending ? 'Đang phân tích...' : 'Làm mới gợi ý AI' }}</span>
+      </button>
+    </div>
+
+    <div *ngIf="forYouError" class="ai-error">{{ forYouError }}</div>
+
+    <div *ngIf="personalRecs.length > 0" class="results-wrapper">
+      <div *ngFor="let rec of personalRecs" class="candidate-card card-glass">
+        <div class="candidate-header">
+          <div>
+            <div class="cand-badges">
+              <span *ngIf="rec.matchScore" class="confidence-badge">{{ rec.matchScore }}% hợp gu</span>
+              <span *ngIf="rec.origin" class="origin-badge">{{ rec.origin }}</span>
+              <span *ngFor="let g of rec.genres" class="genre-pill">{{ g }}</span>
+            </div>
+            <h2 class="cand-title">{{ rec.titleVi }}</h2>
+            <p *ngIf="rec.titleAlt && rec.titleAlt !== rec.titleVi" class="cand-alt">{{ rec.titleAlt }}</p>
+          </div>
+          <button
+            *ngIf="!rec.isSearchingMatches && (!rec.matchedComics || rec.matchedComics.length === 0)"
+            (click)="findLiveMatchesForCandidate(rec)"
+            class="btn-secondary">
+            <span class="material-symbols-outlined btn-icon">travel_explore</span>
+            <span>Tìm trên 7 nguồn</span>
+          </button>
+        </div>
+
+        <p class="cand-reason">{{ rec.reason }}</p>
+
+        <div *ngIf="rec.isSearchingMatches" class="matching-loader">
+          <span class="material-symbols-outlined rotating">progress_activity</span>
+          <span>Đang tìm bản đọc trên 7 nguồn...</span>
+        </div>
+
+        <div *ngIf="!rec.isSearchingMatches && rec.matchedComics && rec.matchedComics.length > 0" class="matched-strip">
+          <div class="mini-comics-grid">
+            <a *ngFor="let c of rec.matchedComics" [routerLink]="['/comic', c.id]" class="mini-comic-card">
+              <div class="mini-cover-wrap">
+                <img [appSmartImg]="c.coverUrl" [alt]="c.title" class="mini-cover" loading="lazy" />
+                <span class="mini-source">{{ c.source }}</span>
+              </div>
+              <span class="mini-title">{{ c.title }}</span>
+            </a>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+</div>
+
+<!-- Quick Search Modal when clicking a suggested comic chip in Chat -->
+<div *ngIf="quickSearchModalTitle" class="modal-backdrop" (click)="closeQuickSearch()">
+  <div class="quick-search-modal card-glass" (click)="$event.stopPropagation()">
+    <div class="qs-header">
+      <h3>Kết quả trên 7 nguồn: "{{ quickSearchModalTitle }}"</h3>
+      <button (click)="closeQuickSearch()" class="btn-remove-img static-btn">
+        <span class="material-symbols-outlined">close</span>
+      </button>
+    </div>
+
+    <div *ngIf="isQuickSearching" class="matching-loader">
+      <span class="material-symbols-outlined rotating">progress_activity</span>
+      <span>Đang quét đồng thời trên cả 7 nguồn truyện...</span>
+    </div>
+
+    <div *ngIf="!isQuickSearching && quickSearchResults.length === 0" class="empty-qs">
+      Không tìm thấy kết quả khớp trực tiếp. Bạn có thể thử tên tiếng Anh hoặc tìm trên Trang chủ.
+    </div>
+
+    <div *ngIf="!isQuickSearching && quickSearchResults.length > 0" class="mini-comics-grid">
+      <a
+        *ngFor="let c of quickSearchResults"
+        [routerLink]="['/comic', c.id]"
+        (click)="closeQuickSearch()"
+        class="mini-comic-card">
+        <div class="mini-cover-wrap">
+          <img [appSmartImg]="c.coverUrl" [alt]="c.title" class="mini-cover" loading="lazy" />
+          <span class="mini-source">{{ c.source }}</span>
+        </div>
+        <span class="mini-title">{{ c.title }}</span>
+      </a>
+    </div>
+  </div>
+</div>

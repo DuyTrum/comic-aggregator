@@ -1,12 +1,13 @@
 import { Component, OnInit } from '@angular/core';
 import { CommonModule } from '@angular/common';
-import { Router } from '@angular/router';
+import { Router, RouterLink } from '@angular/router';
 import { HistoryService, ReadingHistory } from '../../services/history.service';
+import { SmartImgDirective } from '../../directives/smart-img.directive';
 
 @Component({
   selector: 'app-history',
   standalone: true,
-  imports: [CommonModule],
+  imports: [CommonModule, RouterLink, SmartImgDirective],
   templateUrl: './history.component.html',
   styleUrls: ['./history.component.css']
 })

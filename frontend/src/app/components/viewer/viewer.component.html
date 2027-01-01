@@ -27,13 +27,39 @@
       </button>
     </div>
 
-    <div class="header-right">
+    <div class="header-right" style="display: flex; align-items: center; gap: 8px;">
+      <button (click)="translateVisiblePage()" [disabled]="isTranslatingPage" class="btn-secondary translate-btn" title="AI dịch trang đang xem sang tiếng Việt">
+        <span class="material-symbols-outlined btn-icon" [class.rotating]="isTranslatingPage">translate</span>
+        <span class="hide-xs">{{ isTranslatingPage ? 'Đang dịch...' : 'AI Dịch' }}</span>
+      </button>
       <button (click)="showSettings = !showSettings" class="btn-secondary settings-btn">
         <span class="material-symbols-outlined btn-icon">tune</span>
-        <span>Tùy chỉnh</span>
+        <span class="hide-xs">Tùy chỉnh</span>
       </button>
     </div>
   </header>
+
+  <!-- Floating AI Page Translation Drawer -->
+  <div *ngIf="showTranslationPanel" class="ai-translate-drawer card-glass">
+    <div class="ai-translate-header">
+      <strong>
+        <span class="material-symbols-outlined" style="font-size: 1.15rem; vertical-align: middle; color: var(--accent);">translate</span>
+        Bản dịch AI trang đang xem
+      </strong>
+      <button (click)="showTranslationPanel = false" class="ai-close-btn">
+        <span class="material-symbols-outlined">close</span>
+      </button>
+    </div>
+    <div *ngIf="isTranslatingPage" class="ai-translate-loading">
+      <span class="material-symbols-outlined rotating">progress_activity</span>
+      <span>Gemini Vision đang đọc &amp; dịch khung thoại...</span>
+    </div>
+    <div *ngIf="pageTranslationError" class="ai-translate-err">
+      {{ pageTranslationError }}
+      <a routerLink="/ai" style="color: var(--accent); margin-left: 6px;">Cài đặt AI</a>
+    </div>
+    <div *ngIf="!isTranslatingPage && pageTranslationText" class="ai-translate-body">{{ pageTranslationText }}</div>
+  </div>
 
   <!-- Settings Float Menu -->
   <div *ngIf="showSettings" class="settings-menu card-glass">
@@ -98,7 +124,7 @@
            class="page-wrapper"
            [attr.data-chapter-id]="page.chapterId"
            [attr.data-chapter-title]="page.chapterTitle">
-        <img [src]="page.url" 
+        <img [appSmartImg]="page.url" 
              [alt]="'Page ' + (i + 1)" 
              class="page-img"
              loading="lazy">
@@ -113,7 +139,7 @@
         </button>
         
         <div class="manga-page-box" [class.align-left]="alignment === 'left'">
-          <img [src]="pages[currentMangaPageIndex].url" [alt]="'Manga Page ' + (currentMangaPageIndex + 1)" class="manga-page-img">
+          <img [appSmartImg]="pages[currentMangaPageIndex].url" [alt]="'Manga Page ' + (currentMangaPageIndex + 1)" class="manga-page-img">
           <div class="page-indicator">Trang {{ currentMangaPageIndex + 1 }} / {{ pages.length }}</div>
         </div>
  

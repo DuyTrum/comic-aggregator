@@ -3,11 +3,13 @@ import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { RouterLink } from '@angular/router';
 import { ComicService, Comic } from '../../services/comic.service';
+import { AuthService } from '../../services/auth.service';
+import { SmartImgDirective } from '../../directives/smart-img.directive';
 
 @Component({
   selector: 'app-dashboard',
   standalone: true,
-  imports: [CommonModule, FormsModule, RouterLink],
+  imports: [CommonModule, FormsModule, RouterLink, SmartImgDirective],
   templateUrl: './dashboard.component.html',
   styleUrls: ['./dashboard.component.css']
 })
@@ -31,7 +33,7 @@ export class DashboardComponent implements OnInit {
   selectedGenres: string[] = [];
   popularGenres = ['Action', 'Fantasy', 'Comedy', 'Adventure', 'Romance', 'Drama', 'Historical', 'Demons'];
 
-  constructor(private comicService: ComicService) {}
+  constructor(private comicService: ComicService, public authService: AuthService) {}
 
   ngOnInit() {
     this.selectedSource = this.comicService.currentSource();
@@ -42,8 +44,12 @@ export class DashboardComponent implements OnInit {
   fetchExtensions() {
     this.comicService.getExtensions().subscribe(exts => {
       this.extensions = exts;
-      // If the selected source is not in the list, fallback to MangaSource
-      if (this.extensions.length > 0 && !this.extensions.some(e => e.name === this.selectedSource)) {
+      // Keep 'ALL' valid alongside loaded extension names
+      if (
+        this.selectedSource !== 'ALL' &&
+        this.extensions.length > 0 &&
+        !this.extensions.some(e => e.name === this.selectedSource)
+      ) {
         this.selectedSource = this.extensions[0].name;
         this.comicService.currentSource.set(this.selectedSource);
       }
@@ -57,7 +63,8 @@ export class DashboardComponent implements OnInit {
       genres: this.selectedGenres.length > 0 ? this.selectedGenres : undefined,
       sortBy: this.selectedSort
     };
-    this.comicService.getComics(this.searchQuery, filters).subscribe({
+    const sourceNames = this.extensions.map(e => e.name);
+    this.comicService.getComics(this.searchQuery, filters, sourceNames).subscribe({
       next: (data) => {
         this.comics = data;
         this.isLoading = false;

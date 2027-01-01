@@ -1,9 +1,9 @@
 @echo off
-title ComicAggregator - Build Desktop App
+title ComicAggregator - Build & Run Desktop (Zero Docker)
 color 0B
 
 echo =====================================================================
-echo    ComicAggregator - Bien dich va copy code vao Desktop App
+echo    ComicAggregator - Build Angular & Run Desktop (Node.js Sieu Nhe)
 echo =====================================================================
 echo.
 
@@ -18,24 +18,34 @@ if %ERRORLEVEL% NEQ 0 (
 )
 cd ..
 
-:: 2. Copy compiled files to Neutralino resources
-echo [*] Dang copy tai nguyen vao Neutralino resources...
+:: 2. Ensure backend-node dependencies are installed
+if not exist "backend-node\node_modules" (
+    echo [*] Dang cai dat thu vien backend-node...
+    cd backend-node
+    call npm install --omit=dev --no-audit --no-fund
+    cd ..
+)
+
+:: 3. Clean stale compiled JS/CSS bundles in Neutralino resources
+echo [*] Dang don dep file build cu va copy tai nguyen moi...
+del /q "desktop\comic-aggregator\resources\main-*.js" 2>nul
+del /q "desktop\comic-aggregator\resources\polyfills-*.js" 2>nul
+del /q "desktop\comic-aggregator\resources\styles-*.css" 2>nul
+del /q "desktop\comic-aggregator\resources\chunk-*.js" 2>nul
 xcopy /y /e /q "frontend\dist\frontend\browser\*" "desktop\comic-aggregator\resources\"
 
-:: 3. Tat tien trinh cu neu co
-taskkill /f /im comic-aggregator-win_x64.exe /t 2>nul
+:: 4. Copy crisp dinosaur logo as Neutralino appIcon
+copy /y "frontend\public\dinosaur_logo.png" "desktop\comic-aggregator\resources\icons\appIcon.png" >nul
 
-:: 4. Xoa resources.neu neu co de khoi chay truc tiep tu thu muc resources
+:: 5. Stop any old desktop instance
+taskkill /f /im comic-aggregator-win_x64.exe /t 2>nul
 del /q "desktop\comic-aggregator\resources.neu" 2>nul
 
-:: 5. Chay app
-echo [+] Dang khoi chay ung dung Desktop...
-cd desktop/comic-aggregator
-start "" comic-aggregator-win_x64.exe
-cd ../..
+:: 6. Launch 1-click silent Desktop (auto-starts Node backend & auto-kills on exit)
+echo [+] Dang khoi chay ComicAggregator Desktop (khong can Docker)...
+wscript.exe "%~dp0ComicAggregator.vbs"
 
 echo.
-echo [!] Hoan tat! Ung dung Desktop da duoc bat voi ma nguon moi nhat.
-echo.
-timeout /t 3
+echo [!] Hoan tat! Ung dung da mo voi backend Node.js sieu nhe (~70MB RAM).
+timeout /t 2 >nul
 exit

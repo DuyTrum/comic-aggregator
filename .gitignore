@@ -17,6 +17,7 @@ backend/build/
 backend/.gradle/
 *.class
 *.jar
+!**/gradle-wrapper.jar
 *.war
 
 # NeutralinoJS built assets
@@ -29,7 +30,12 @@ desktop/comic-aggregator/resources/assets/
 
 # Cache & Logs
 backend/image_cache/
+backend/downloads/
 *.log
+
+# Local secrets
+backend-node/.env
+.env
 
 # Temporary config files & shortcuts
 desktop/comic-aggregator/.tmp/

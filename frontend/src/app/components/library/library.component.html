@@ -24,7 +24,7 @@
   <div *ngIf="!isLoading && bookmarks.length > 0" class="comics-grid">
     <div *ngFor="let item of bookmarks" class="comic-card card-glass" [routerLink]="['/comic', item.comicIdOnSource]">
       <div class="cover-wrapper">
-        <img [src]="item.coverUrl" [alt]="item.comicTitle" class="comic-cover" loading="lazy">
+        <img [appSmartImg]="item.coverUrl" [alt]="item.comicTitle" class="comic-cover" loading="lazy">
         <span class="source-badge">{{ item.sourceName }}</span>
         
         <!-- Glowing unread count badge -->

@@ -46,7 +46,11 @@ public class ExtensionSeeder implements CommandLineRunner {
             // 2. Seed built-in extensions
             seedExtension(dirPath, "MangaDex", "mangadex.js", "1.0.0");
             seedExtension(dirPath, "TruyenQQ", "truyenqq.js", "1.0.0");
-            seedExtension(dirPath, "FoxTruyen", "foxtruyen.js", "1.0.0");
+            seedExtension(dirPath, "NetTruyen", "nettruyen.js", "1.0.0");
+            seedExtension(dirPath, "NhatTruyen", "nhattruyen.js", "1.0.0");
+            seedExtension(dirPath, "DocTruyen3Q", "doctruyen3q.js", "1.0.0");
+            seedExtension(dirPath, "FoxTruyen", "foxtruyen.js", "1.1.0");
+            seedExtension(dirPath, "MangaPill", "mangapill.js", "1.0.0");
 
         } catch (IOException e) {
             System.err.println("[ExtensionSeeder] Error during seeding: " + e.getMessage());
@@ -60,11 +64,12 @@ public class ExtensionSeeder implements CommandLineRunner {
             return;
         }
 
-        boolean exists = extensionRepository.findAll().stream()
-                .anyMatch(ext -> ext.getName().equalsIgnoreCase(name));
+        String jsCode = Files.readString(filePath, StandardCharsets.UTF_8);
+        java.util.Optional<Extension> existingOpt = extensionRepository.findAll().stream()
+                .filter(ext -> ext.getName().equalsIgnoreCase(name))
+                .findFirst();
 
-        if (!exists) {
-            String jsCode = Files.readString(filePath, StandardCharsets.UTF_8);
+        if (existingOpt.isEmpty()) {
             Extension extension = Extension.builder()
                     .name(name)
                     .sourceUrl("local://" + filename)
@@ -77,7 +82,16 @@ public class ExtensionSeeder implements CommandLineRunner {
             extensionRepository.save(extension);
             System.out.println("[ExtensionSeeder] Successfully seeded " + name + " extension.");
         } else {
-            System.out.println("[ExtensionSeeder] " + name + " extension is already seeded.");
+            Extension extension = existingOpt.get();
+            if (!jsCode.equals(extension.getJsCode())) {
+                extension.setJsCode(jsCode);
+                extension.setVersion(version);
+                extension.setUpdatedAt(LocalDateTime.now());
+                extensionRepository.save(extension);
+                System.out.println("[ExtensionSeeder] Updated " + name + " extension code in DB.");
+            } else {
+                System.out.println("[ExtensionSeeder] " + name + " extension is already seeded and up-to-date.");
+            }
         }
     }
 }

@@ -85,8 +85,19 @@ public class ProxyController {
                 String host = uri.getHost();
                 String referer = "";
                 if (host != null) {
-                    if (host.contains("truyenvua.com") || host.contains("hinhhinh.com") || host.contains("tintruyen.net")) {
+                    String h = host.toLowerCase();
+                    if (h.contains("truyenvua.com") || h.contains("hinhhinh.com") || h.contains("tintruyen.net") || h.contains("truyenqq")) {
                         referer = "https://truyenqqko.com/";
+                    } else if (h.contains("truyengg") || h.contains("foxtruyen")) {
+                        referer = "https://truyenggvn.com/";
+                    } else if (h.contains("beercloudy.com") || h.contains("nhattruyen")) {
+                        referer = "https://nhattruyenqq.com/";
+                    } else if (h.contains("kcgsbok.com") || h.contains("boxtruyen") || h.contains("nettruyen") || h.contains("hinettruyen")) {
+                        referer = "https://hinettruyen.com/";
+                    } else if (h.contains("anhvip.xyz") || url.toLowerCase().contains("anhvip.xyz") || h.contains("doctruyen3q")) {
+                        referer = "https://doctruyen3qhub.co/";
+                    } else if (h.contains("readdetectiveconan.com") || h.contains("mangapill")) {
+                        referer = "https://mangapill.com/";
                     } else {
                         referer = "https://" + host + "/";
                     }

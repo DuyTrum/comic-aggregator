@@ -1,13 +1,16 @@
 import { Component, OnInit, OnDestroy } from '@angular/core';
 import { ActivatedRoute, RouterLink } from '@angular/router';
 import { CommonModule } from '@angular/common';
+import { firstValueFrom } from 'rxjs';
 import { ComicService, Comic, Chapter, ReadingProgress } from '../../services/comic.service';
 import { AuthService } from '../../services/auth.service';
+import { AiService, AiComicCandidate } from '../../services/ai.service';
+import { SmartImgDirective } from '../../directives/smart-img.directive';
 
 @Component({
   selector: 'app-comic-detail',
   standalone: true,
-  imports: [CommonModule, RouterLink],
+  imports: [CommonModule, RouterLink, SmartImgDirective],
   templateUrl: './comic-detail.component.html',
   styleUrls: ['./comic-detail.component.css']
 })
@@ -20,10 +23,18 @@ export class ComicDetailComponent implements OnInit, OnDestroy {
   downloadedChaptersMap = new Map<string, any>();
   private activePolls = new Map<string, any>();
 
+  // AI Recap & Similar Comics state
+  isLoadingRecap = false;
+  aiRecapText = '';
+  isLoadingSimilar = false;
+  similarComics: AiComicCandidate[] = [];
+  aiDetailError = '';
+
   constructor(
     private route: ActivatedRoute,
     private comicService: ComicService,
-    public authService: AuthService
+    public authService: AuthService,
+    public aiService: AiService
   ) {}
 
   ngOnInit() {
@@ -47,6 +58,9 @@ export class ComicDetailComponent implements OnInit, OnDestroy {
 
   loadComicData(id: string) {
     this.isLoading = true;
+    this.aiRecapText = '';
+    this.similarComics = [];
+    this.aiDetailError = '';
     
     // Load Comic detail
     this.comicService.getComicDetail(id).subscribe(comicData => {
@@ -192,5 +206,71 @@ export class ComicDetailComponent implements OnInit, OnDestroy {
     const d = this.downloadedChaptersMap.get(chapterId);
     if (!d || !d.totalPages) return 0;
     return Math.round((d.downloadedPages / d.totalPages) * 100);
+  }
+
+  async generateAiRecap(): Promise<void> {
+    if (!this.comic || this.isLoadingRecap) return;
+    this.isLoadingRecap = true;
+    this.aiDetailError = '';
+    try {
+      this.aiRecapText = await this.aiService.recapStory({
+        title: this.comic.title,
+        description: this.comic.description,
+        currentChapter: this.lastReadProgress?.chapterTitle
+      });
+    } catch (err: any) {
+      this.aiDetailError = err.message || 'Vui lòng cấu hình Gemini API Key ở mục AI Tìm Truyện.';
+    } finally {
+      this.isLoadingRecap = false;
+    }
+  }
+
+  async loadSimilarComics(): Promise<void> {
+    if (!this.comic || this.isLoadingSimilar) return;
+    this.isLoadingSimilar = true;
+    this.aiDetailError = '';
+    try {
+      const res = await this.aiService.recommendComics({
+        mode: 'similar',
+        comic: {
+          title: this.comic.title,
+          source: this.comic.source,
+          tags: this.comic.tags,
+          description: this.comic.description
+        }
+      });
+      this.similarComics = (res.recommendations || []).map((r) => ({
+        ...r,
+        matchedComics: [],
+        isSearchingMatches: false
+      }));
+      this.isLoadingSimilar = false;
+
+      // Auto-search top 3 similar recommendations across all 7 sources
+      for (const item of this.similarComics.slice(0, 3)) {
+        this.searchSimilarOnSources(item);
+      }
+    } catch (err: any) {
+      this.isLoadingSimilar = false;
+      this.aiDetailError = err.message || 'Vui lòng cấu hình Gemini API Key ở mục AI Tìm Truyện.';
+    }
+  }
+
+  async searchSimilarOnSources(cand: AiComicCandidate): Promise<void> {
+    cand.isSearchingMatches = true;
+    const queries = [...(cand.searchQueries || []), cand.titleVi, cand.titleAlt].filter(
+      (q) => q && q.trim().length > 1
+    );
+    try {
+      for (const q of Array.from(new Set(queries)).slice(0, 2)) {
+        const res = await firstValueFrom(this.comicService.searchAllSources(q));
+        if (res && res.length > 0) {
+          cand.matchedComics = res.slice(0, 4);
+          break;
+        }
+      }
+    } finally {
+      cand.isSearchingMatches = false;
+    }
   }
 }

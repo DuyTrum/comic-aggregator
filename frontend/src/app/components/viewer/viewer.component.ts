@@ -7,12 +7,14 @@ import { debounceTime, takeUntil } from 'rxjs/operators';
 import { ComicService, Chapter, Comic } from '../../services/comic.service';
 import { AuthService } from '../../services/auth.service';
 import { HistoryService } from '../../services/history.service';
-import { API_BASE_URL } from '../../config';
+import { AiService } from '../../services/ai.service';
+import { getApiBaseUrl } from '../../config';
+import { SmartImgDirective } from '../../directives/smart-img.directive';
 
 @Component({
   selector: 'app-viewer',
   standalone: true,
-  imports: [CommonModule, FormsModule, RouterLink],
+  imports: [CommonModule, FormsModule, RouterLink, SmartImgDirective],
   templateUrl: './viewer.component.html',
   styleUrls: ['./viewer.component.css']
 })
@@ -35,6 +37,12 @@ export class ViewerComponent implements OnInit, OnDestroy {
   // Manga pagination state
   currentMangaPageIndex = 0;
 
+  // AI Page Translation state
+  showTranslationPanel = false;
+  isTranslatingPage = false;
+  pageTranslationText = '';
+  pageTranslationError = '';
+
   isLoading = true;
   isPreloading = false;
   preloadedChapterIds = new Set<string>();
@@ -47,6 +55,7 @@ export class ViewerComponent implements OnInit, OnDestroy {
     private comicService: ComicService,
     public authService: AuthService,
     private historyService: HistoryService,
+    public aiService: AiService,
     @Inject(PLATFORM_ID) private platformId: Object
   ) {}
 
@@ -138,7 +147,7 @@ export class ViewerComponent implements OnInit, OnDestroy {
             const pagesList: { url: string; chapterId: string; chapterTitle: string }[] = [];
             for (let i = 0; i < downloadData.totalPages; i++) {
               pagesList.push({
-                url: `${API_BASE_URL}/api/download/image/${this.chapterId}/${i}`,
+                url: `${getApiBaseUrl()}/api/download/image/${this.chapterId}/${i}`,
                 chapterId: this.chapterId,
                 chapterTitle: this.currentChapter?.title || ''
               });
@@ -256,7 +265,7 @@ export class ViewerComponent implements OnInit, OnDestroy {
           const pagesList: { url: string; chapterId: string; chapterTitle: string }[] = [];
           for (let i = 0; i < downloadData.totalPages; i++) {
             pagesList.push({
-              url: `${API_BASE_URL}/api/download/image/${nextChapter.id}/${i}`,
+              url: `${getApiBaseUrl()}/api/download/image/${nextChapter.id}/${i}`,
               chapterId: nextChapter.id,
               chapterTitle: nextChapter.title
             });
@@ -541,6 +550,38 @@ export class ViewerComponent implements OnInit, OnDestroy {
   onChapterSelect(newChapterId: string) {
     if (newChapterId && newChapterId !== this.chapterId) {
       this.router.navigate(['/read', this.comicId, newChapterId]);
+    }
+  }
+
+  async translateVisiblePage(): Promise<void> {
+    if (this.pages.length === 0 || this.isTranslatingPage) return;
+    this.showTranslationPanel = true;
+    this.isTranslatingPage = true;
+    this.pageTranslationText = '';
+    this.pageTranslationError = '';
+
+    let targetUrl = this.pages[0].url;
+    if (this.mode === 'manga') {
+      targetUrl = this.pages[this.currentMangaPageIndex]?.url || targetUrl;
+    } else if (isPlatformBrowser(this.platformId)) {
+      const wrappers = document.querySelectorAll('.page-wrapper');
+      const mid = window.innerHeight / 2;
+      for (let i = 0; i < wrappers.length; i++) {
+        const rect = wrappers[i].getBoundingClientRect();
+        if (rect.top <= mid && rect.bottom >= mid) {
+          targetUrl = this.pages[i]?.url || targetUrl;
+          break;
+        }
+      }
+    }
+
+    try {
+      this.pageTranslationText = await this.aiService.translatePage(targetUrl);
+    } catch (err: any) {
+      this.pageTranslationError =
+        err?.error?.error || err?.message || 'Vui lòng cấu hình Gemini API Key ở mục AI Tìm Truyện.';
+    } finally {
+      this.isTranslatingPage = false;
     }
   }
 }

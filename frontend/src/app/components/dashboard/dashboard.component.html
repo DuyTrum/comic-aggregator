@@ -14,6 +14,7 @@
       <div class="source-selector-wrapper">
         <label for="sourceSelect" class="control-label">Nguồn truyện:</label>
         <select id="sourceSelect" [(ngModel)]="selectedSource" (ngModelChange)="onSourceChangeNgModel()" class="select-field">
+          <option value="ALL">Tất cả các nguồn ({{ extensions.length }} nguồn)</option>
           <option *ngFor="let ext of extensions" [value]="ext.name">
             {{ ext.name }} (v{{ ext.version || '1.0.0' }})
           </option>
@@ -27,8 +28,8 @@
           <span>{{ showFilterPanel ? 'Ẩn bộ lọc' : 'Bộ lọc nâng cao' }}</span>
         </button>
 
-        <!-- Extension Panel Toggle Button -->
-        <button (click)="toggleExtensionPanel()" class="btn-secondary ext-manager-btn">
+        <!-- Extension Panel Toggle Button (Admin only) -->
+        <button *ngIf="authService.isAdmin()" (click)="toggleExtensionPanel()" class="btn-secondary ext-manager-btn">
           <span class="material-symbols-outlined btn-icon">extension</span>
           <span>{{ showExtensionPanel ? 'Đóng quản lý' : 'Quản lý Extension' }}</span>
         </button>
@@ -119,7 +120,7 @@
 
     <!-- Search Form -->
     <form (ngSubmit)="onSearch()" class="search-form">
-      <input type="text" [(ngModel)]="searchQuery" name="search" class="input-field search-input" placeholder="Tìm kiếm truyện trong nguồn {{ selectedSource }}...">
+      <input type="text" [(ngModel)]="searchQuery" name="search" class="input-field search-input" [placeholder]="selectedSource === 'ALL' ? 'Tìm kiếm đồng thời trên tất cả các nguồn truyện...' : 'Tìm kiếm truyện trong nguồn ' + selectedSource + '...'">
       <button type="submit" class="btn-primary">
         <span class="material-symbols-outlined btn-icon">search</span>
         <span>Tìm kiếm</span>
@@ -142,7 +143,7 @@
     <div *ngIf="!isLoading && comics.length > 0" class="comics-grid">
       <div *ngFor="let comic of comics" class="comic-card card-glass" [routerLink]="['/comic', comic.id]">
         <div class="cover-wrapper">
-          <img [src]="comic.coverUrl" [alt]="comic.title" class="comic-cover" loading="lazy">
+          <img [appSmartImg]="comic.coverUrl" [alt]="comic.title" class="comic-cover" loading="lazy">
           <span class="source-badge">{{ comic.source }}</span>
         </div>
         <div class="comic-info">

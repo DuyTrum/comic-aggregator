@@ -24,13 +24,13 @@
     </div>
     <h2>Chưa có lịch sử đọc truyện</h2>
     <p>Bắt đầu đọc truyện để xem lịch sử tại đây</p>
-    <button class="primary-btn" routerLink="/dashboard">Khám Phá Truyện</button>
+    <button class="primary-btn" routerLink="/">Khám Phá Truyện</button>
   </div>
 
   <div *ngIf="!historyService.isLoading() && historyService.history().length > 0" class="history-grid">
     <div *ngFor="let item of historyService.history()" class="history-card">
       <div class="card-image" (click)="goToDetail(item)">
-        <img [src]="item.comicCover" [alt]="item.comicTitle" />
+        <img [appSmartImg]="item.comicCover" [alt]="item.comicTitle" />
         <div class="overlay">
           <span class="source-badge">{{ item.source }}</span>
         </div>

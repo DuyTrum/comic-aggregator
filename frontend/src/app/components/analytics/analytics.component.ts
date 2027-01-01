@@ -4,11 +4,12 @@ import { RouterLink } from '@angular/router';
 import { HistoryService, ReadingHistory } from '../../services/history.service';
 import { ComicService } from '../../services/comic.service';
 import { AuthService } from '../../services/auth.service';
+import { SmartImgDirective } from '../../directives/smart-img.directive';
 
 @Component({
   selector: 'app-analytics',
   standalone: true,
-  imports: [CommonModule, RouterLink],
+  imports: [CommonModule, RouterLink, SmartImgDirective],
   templateUrl: './analytics.component.html',
   styleUrls: ['./analytics.component.css']
 })
@@ -84,4 +85,9 @@ export class AnalyticsComponent implements OnInit {
   recentReads = computed(() => {
     return this.historyService.history().slice(0, 3);
   });
+
+  getComicRouteId(item: ReadingHistory): string {
+    if (!item.comicId) return '';
+    return item.comicId.includes('::') ? item.comicId : `${item.source}::${item.comicId}`;
+  }
 }

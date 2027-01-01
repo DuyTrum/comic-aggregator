@@ -10,6 +10,10 @@
         <span class="material-symbols-outlined nav-icon">explore</span>
         <span>Khám phá</span>
       </a>
+      <a routerLink="/ai" class="nav-link ai-nav-link" routerLinkActive="active">
+        <span class="material-symbols-outlined nav-icon">auto_awesome</span>
+        <span>AI Tìm Truyện</span>
+      </a>
       <a *ngIf="authService.isAuthenticated()" routerLink="/library" class="nav-link" routerLinkActive="active">
         <span class="material-symbols-outlined nav-icon">auto_stories</span>
         <span>Thư viện</span>
@@ -36,14 +40,189 @@
     </nav>
 
     <div class="nav-actions">
+      <!-- 1-click PWA Install Button -->
+      <button *ngIf="canInstallPwa && !isNativeApp" (click)="installPwa()" class="btn-install-pwa" title="Cài lên màn hình chính">
+        <span class="material-symbols-outlined btn-icon">install_mobile</span>
+        <span class="install-label">Cài App</span>
+      </button>
+
+      <!-- New Chapter Notification Bell -->
+      <div class="notif-wrapper" (click)="$event.stopPropagation()">
+        <button (click)="toggleNotifDropdown($event)" class="btn-icon-only notif-bell-btn" title="Thông báo chương mới">
+          <span class="material-symbols-outlined" [class.rotating]="notificationService.isChecking()">
+            {{ notificationService.isChecking() ? 'sync' : 'notifications' }}
+          </span>
+          <span *ngIf="notificationService.unreadCount() > 0" class="notif-count-badge">
+            {{ notificationService.unreadCount() }}
+          </span>
+        </button>
+
+        <!-- Notification Dropdown Panel -->
+        <div *ngIf="showNotifDropdown" class="notif-dropdown card-glass">
+          <div class="notif-header">
+            <h4>Thông báo chương mới</h4>
+            <div class="notif-header-actions">
+              <button
+                (click)="manualCheckUpdates($event)"
+                [disabled]="notificationService.isChecking()"
+                class="btn-notif-sm"
+                title="Quét chương mới của truyện đang đọc &amp; thư viện">
+                <span class="material-symbols-outlined" [class.rotating]="notificationService.isChecking()">refresh</span>
+                <span>{{ notificationService.isChecking() ? 'Đang quét...' : 'Quét ngay' }}</span>
+              </button>
+              <button
+                *ngIf="notificationService.unreadCount() > 0"
+                (click)="notificationService.markAllAsRead()"
+                class="btn-notif-text">
+                Đã đọc hết
+              </button>
+            </div>
+          </div>
+
+          <!-- OS Push Permission & Auto-Check Controls -->
+          <div class="notif-controls-bar">
+            <label class="auto-check-toggle" (click)="$event.stopPropagation()">
+              <input
+                type="checkbox"
+                [checked]="notificationService.autoCheckEnabled()"
+                (change)="notificationService.toggleAutoCheck()" />
+              <span>Tự quét ngầm (15 phút/lần)</span>
+            </label>
+
+            <button
+              *ngIf="notificationService.osPermission() !== 'granted' && notificationService.osPermission() !== 'unsupported'"
+              (click)="enableSystemNotifications($event)"
+              class="btn-enable-os">
+              Bật thông báo máy
+            </button>
+          </div>
+
+          <p *ngIf="scanStatusMsg" class="scan-status-msg">{{ scanStatusMsg }}</p>
+
+          <div class="notif-list">
+            <div *ngIf="notificationService.notifications().length === 0" class="notif-empty">
+              <span class="material-symbols-outlined">notifications_paused</span>
+              <p>Chưa có thông báo chương mới. Hệ thống sẽ tự động báo khi các truyện bạn đang đọc cập nhật!</p>
+            </div>
+
+            <div
+              *ngFor="let item of notificationService.notifications()"
+              (click)="notificationService.openNotification(item); showNotifDropdown = false"
+              class="notif-item"
+              [class.unread]="!item.read">
+              <img [appSmartImg]="item.comicCover" [alt]="item.comicTitle" class="notif-thumb" />
+              <div class="notif-item-body">
+                <div class="notif-title-row">
+                  <span class="notif-comic-title">{{ item.comicTitle }}</span>
+                  <span class="notif-source-tag">{{ item.source }}</span>
+                </div>
+                <span class="notif-chap-new">Mới ra: {{ item.latestChapterTitle }}</span>
+                <span *ngIf="item.lastReadChapterTitle" class="notif-chap-old">
+                  Đọc gần nhất: {{ item.lastReadChapterTitle }}
+                </span>
+              </div>
+              <span *ngIf="!item.read" class="unread-dot"></span>
+            </div>
+          </div>
+
+          <div *ngIf="notificationService.notifications().length > 0" class="notif-footer">
+            <button (click)="notificationService.clearAll()" class="btn-notif-text">Xóa lịch sử thông báo</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Server Connection Config Button -->
+      <button (click)="openServerModal()" class="btn-icon-only" title="Cấu hình máy chủ đồng bộ">
+        <span class="material-symbols-outlined">dns</span>
+      </button>
+
       <ng-container *ngIf="authService.isAuthenticated(); else guestTpl">
         <span class="user-greeting">Hi, <strong>{{ authService.currentUser()?.username }}</strong></span>
-        <button (click)="logout()" class="btn-secondary">Đăng xuất</button>
+        <button (click)="logout()" class="btn-secondary btn-compact">Đăng xuất</button>
       </ng-container>
       <ng-template #guestTpl>
-        <a routerLink="/login" class="btn-secondary">Đăng nhập</a>
-        <a routerLink="/register" class="btn-primary">Đăng ký</a>
+        <a routerLink="/login" class="btn-secondary btn-compact">Đăng nhập</a>
+        <a routerLink="/register" class="btn-primary btn-compact hide-mobile">Đăng ký</a>
       </ng-template>
     </div>
   </div>
 </header>
+
+<!-- Mobile Bottom Navigation Bar (shows on screens <= 960px) -->
+<nav *ngIf="!isReaderPage()" class="mobile-bottom-nav">
+  <a routerLink="/" class="mobile-tab" routerLinkActive="active" [routerLinkActiveOptions]="{exact: true}">
+    <span class="material-symbols-outlined">explore</span>
+    <span>Khám phá</span>
+  </a>
+  <a routerLink="/ai" class="mobile-tab" routerLinkActive="active">
+    <span class="material-symbols-outlined">auto_awesome</span>
+    <span>Trợ lý AI</span>
+  </a>
+  <a *ngIf="authService.isAuthenticated()" routerLink="/library" class="mobile-tab" routerLinkActive="active">
+    <span class="material-symbols-outlined">auto_stories</span>
+    <span>Thư viện</span>
+    <span *ngIf="comicService.totalUnreadCount() > 0" class="mobile-badge">{{ comicService.totalUnreadCount() }}</span>
+  </a>
+  <a routerLink="/history" class="mobile-tab" routerLinkActive="active">
+    <span class="material-symbols-outlined">history</span>
+    <span>Lịch sử</span>
+  </a>
+  <a routerLink="/downloads" class="mobile-tab" routerLinkActive="active">
+    <span class="material-symbols-outlined">download</span>
+    <span>Đã tải</span>
+  </a>
+</nav>
+
+<!-- Live In-App New Chapter Toast Alert -->
+<div *ngIf="notificationService.latestToast() as toast" class="live-update-toast card-glass">
+  <img [appSmartImg]="toast.comicCover" [alt]="toast.comicTitle" class="toast-cover" />
+  <div class="toast-info" (click)="notificationService.openNotification(toast)">
+    <span class="toast-kicker">Chương mới vừa cập nhật!</span>
+    <strong class="toast-title">{{ toast.comicTitle }}</strong>
+    <span class="toast-chap">{{ toast.latestChapterTitle }} ({{ toast.source }})</span>
+  </div>
+  <button (click)="notificationService.openNotification(toast)" class="btn-toast-read">Đọc ngay</button>
+  <button (click)="notificationService.dismissToast()" class="btn-toast-close">
+    <span class="material-symbols-outlined">close</span>
+  </button>
+</div>
+
+<!-- Server Settings Modal -->
+<div *ngIf="showServerModal" class="modal-backdrop" (click)="closeServerModal()">
+  <div class="server-modal card-glass" (click)="$event.stopPropagation()">
+    <div class="modal-header">
+      <h3>
+        <span class="material-symbols-outlined panel-title-icon">dns</span>
+        <span>Cấu hình kết nối</span>
+      </h3>
+      <button (click)="closeServerModal()" class="btn-close-modal">
+        <span class="material-symbols-outlined">close</span>
+      </button>
+    </div>
+
+    <div *ngIf="isNativeApp" class="native-mode-banner">
+      <span class="material-symbols-outlined">smartphone</span>
+      <span><strong>Chế độ Android trực tiếp:</strong> Đọc cả 7 nguồn truyện chạy thẳng bằng mạng điện thoại (không bị chặn IP, không cần mở PC).</span>
+    </div>
+
+    <p class="modal-desc">
+      Địa chỉ backend đồng bộ hiện tại:<br>
+      <code>{{ currentActiveUrl }}</code>
+    </p>
+
+    <div class="modal-field">
+      <label for="serverUrlInput">URL Backend tùy chỉnh (Cloud hoặc IP Wi-Fi nhà, ví dụ <code>http://192.168.1.5:8080</code>):</label>
+      <input
+        id="serverUrlInput"
+        type="url"
+        [(ngModel)]="customServerUrl"
+        class="input-field"
+        placeholder="Để trống để dùng tự động..." />
+    </div>
+
+    <div class="modal-actions">
+      <button (click)="resetServerUrl()" class="btn-secondary">Mặc định</button>
+      <button (click)="saveServerUrl()" class="btn-primary">Lưu &amp; Tải lại</button>
+    </div>
+  </div>
+</div>

@@ -1,201 +1,193 @@
 const axios = require('axios');
 const cheerio = require('cheerio');
 
-const BASE_URL = 'https://foxtruyen2.com';
+// FoxTruyen / TruyenGG scraper extension v1.1.0
+// Updated to active reader domain truyenggvn.com (official reader room of foxtruyen.co.uk)
+const BASE_URL = 'https://truyenggvn.com';
 
 const HEADERS = {
-    'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
-    'Referer': BASE_URL + '/'
+  'User-Agent':
+    'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36',
+  Referer: BASE_URL + '/',
 };
 
-function extractComicSlug(href) {
-    if (!href) return '';
-    const match = href.match(/truyen-tranh\/([^\/\?#]+)/);
-    if (match) {
-        return match[1].replace('.html', '');
-    }
-    return '';
+function extractSlug(href) {
+  if (!href) return '';
+  const match = href.match(/truyen-tranh\/([^/?#]+)/);
+  return match ? match[1].replace(/\.html$/i, '') : '';
 }
 
 module.exports = {
-    name: "FoxTruyen",
-    version: "1.0.0",
+  name: 'FoxTruyen',
+  version: '1.1.0',
 
-    async getLatest() {
-        try {
-            const url = BASE_URL + '/truyen-moi-cap-nhat/trang-1.html';
-            const response = await axios.get(url, { headers: HEADERS, timeout: 15000 });
-            const $ = cheerio.load(response.data);
+  async getLatest() {
+    const res = await axios.get(`${BASE_URL}/`, { headers: HEADERS, timeout: 15000 });
+    const $ = cheerio.load(res.data);
+    const comics = [];
+    const seen = new Set();
 
-            const comics = [];
-            $('.list_item_home .item_home').each((i, el) => {
-                const $el = $(el);
-                const titleEl = $el.find('a.book_name').first();
-                const title = titleEl.text().trim();
-                const href = titleEl.attr('href') || '';
-                const slug = extractComicSlug(href);
-                const coverImg = $el.find('.image-cover img').first();
-                const coverUrl = coverImg.attr('data-src') || coverImg.attr('src') || '';
+    $('ul.list_grid li, .comic-item').each((_, el) => {
+      const $el = $(el);
+      const titleEl = $el.find('.book_name a, a.book_name').first();
+      const title = titleEl.text().trim();
+      const href = titleEl.attr('href') || $el.find('.book_avatar a').attr('href') || '';
+      const slug = extractSlug(href);
+      const img = $el.find('.book_avatar img, .image-cover img').first();
+      const coverUrl =
+        img.attr('src') || img.attr('data-src') || img.attr('data-original') || '';
 
-                if (title && slug) {
-                    comics.push({
-                        id: slug,
-                        title: title,
-                        source: "FoxTruyen",
-                        coverUrl: coverUrl,
-                        description: '',
-                        author: 'FoxTruyen',
-                        status: 'Đang cập nhật',
-                        tags: []
-                    });
-                }
-            });
+      if (title && slug && !seen.has(slug)) {
+        seen.add(slug);
+        comics.push({
+          id: slug,
+          title,
+          source: 'FoxTruyen',
+          coverUrl,
+          description: '',
+          author: 'FoxTruyen',
+          status: 'Đang cập nhật',
+          tags: [],
+        });
+      }
+    });
 
-            return comics;
-        } catch (error) {
-            throw new Error("Failed to fetch latest from FoxTruyen: " + error.message);
-        }
-    },
+    return comics;
+  },
 
-    async search(params) {
-        const query = (params.query || '').trim();
-        if (!query) {
-            return this.getLatest();
-        }
+  async search(params) {
+    const query = (params.query || '').trim();
+    if (!query) return this.getLatest();
 
-        try {
-            const url = BASE_URL + '/tim-kiem.html?q=' + encodeURIComponent(query);
-            const response = await axios.get(url, { headers: HEADERS, timeout: 15000 });
-            const $ = cheerio.load(response.data);
+    const res = await axios.post(
+      `${BASE_URL}/frontend/search/search`,
+      'search=' + encodeURIComponent(query),
+      {
+        headers: { ...HEADERS, 'Content-Type': 'application/x-www-form-urlencoded' },
+        timeout: 15000,
+      }
+    );
+    const $ = cheerio.load(res.data);
+    const comics = [];
+    const seen = new Set();
 
-            const comics = [];
-            $('.list_item_home .item_home').each((i, el) => {
-                const $el = $(el);
-                const titleEl = $el.find('a.book_name').first();
-                const title = titleEl.text().trim();
-                const href = titleEl.attr('href') || '';
-                const slug = extractComicSlug(href);
-                const coverImg = $el.find('.image-cover img').first();
-                const coverUrl = coverImg.attr('data-src') || coverImg.attr('src') || '';
+    $('li').each((_, el) => {
+      const $el = $(el);
+      const title = $el.find('.search_info p.name, p.name').first().text().trim();
+      const href = $el.find('a').first().attr('href') || '';
+      const slug = extractSlug(href);
+      const img = $el.find('.search_avatar img, img').first();
+      const coverUrl = img.attr('src') || img.attr('data-original') || '';
 
-                if (title && slug) {
-                    comics.push({
-                        id: slug,
-                        title: title,
-                        source: "FoxTruyen",
-                        coverUrl: coverUrl,
-                        description: '',
-                        author: 'FoxTruyen',
-                        status: 'Đang cập nhật',
-                        tags: []
-                    });
-                }
-            });
+      if (title && slug && !seen.has(slug)) {
+        seen.add(slug);
+        comics.push({
+          id: slug,
+          title,
+          source: 'FoxTruyen',
+          coverUrl,
+          description: '',
+          author: 'FoxTruyen',
+          status: 'Đang cập nhật',
+          tags: [],
+        });
+      }
+    });
 
-            return comics;
-        } catch (error) {
-            throw new Error("Failed to search FoxTruyen: " + error.message);
-        }
-    },
+    return comics;
+  },
 
-    async getDetail(params) {
-        const comicId = params.comicId;
-        if (!comicId) {
-            throw new Error("comicId is required");
-        }
+  async getDetail(params) {
+    const comicId = params.comicId;
+    if (!comicId) throw new Error('comicId is required');
 
-        try {
-            const slug = comicId.endsWith('.html') ? comicId : comicId + '.html';
-            const url = BASE_URL + '/truyen-tranh/' + slug;
-            const response = await axios.get(url, { headers: HEADERS, timeout: 15000 });
-            const $ = cheerio.load(response.data);
+    const cleanId = comicId.replace(/\.html$/i, '');
+    const url = `${BASE_URL}/truyen-tranh/${cleanId}.html`;
+    const res = await axios.get(url, { headers: HEADERS, timeout: 15000 });
+    const $ = cheerio.load(res.data);
 
-            const title = $('.fx-info__title').first().text().trim() || comicId;
-            const coverImg = $('.fx-cover img.fx-cover__img').first();
-            const coverUrl = coverImg.attr('src') || coverImg.attr('data-src') || '';
+    const title = $('h1').first().text().trim() || cleanId;
+    const img = $('.book_avatar img, .fx-cover img').first();
+    const coverUrl = img.attr('src') || img.attr('data-original') || img.attr('data-src') || '';
 
-            let author = 'Đang cập nhật';
-            $('.fx-meta__row').each((i, el) => {
-                const label = $(el).find('.fx-meta__label').text().trim();
-                if (label.includes('Tác giả')) {
-                    const authorText = $(el).find('.fx-meta__val a.org').text().trim();
-                    if (authorText) author = authorText;
-                }
-            });
+    let description = (
+      $('.story-detail-info').text() ||
+      $('.detail-content').text() ||
+      $('meta[name="description"]').attr('content') ||
+      ''
+    )
+      .replace(/\s+/g, ' ')
+      .trim();
+    if (description.length > 500) description = description.slice(0, 500) + '...';
 
-            let status = 'Đang cập nhật';
-            const statusText = $('.fx-status').text().trim();
-            if (statusText) {
-                status = statusText.includes('Hoàn thành') || statusText.includes('Full') ? 'Đã hoàn thành' : 'Đang cập nhật';
-            }
+    let author = 'Đang cập nhật';
+    let status = 'Đang cập nhật';
+    $('.list01 li, .list-info li').each((_, el) => {
+      const txt = $(el).text().replace(/\s+/g, ' ').trim();
+      if (txt.includes('Tác giả')) {
+        const val = $(el).find('p.col-xs-9, a.org, span').last().text().trim();
+        if (val && !val.includes('Tác giả')) author = val;
+      }
+      if (txt.includes('Tình trạng')) {
+        status = txt.includes('Hoàn thành') ? 'Đã hoàn thành' : 'Đang cập nhật';
+      }
+    });
 
-            let description = $('meta[name="description"]').attr('content') || '';
-            if (description.length > 500) {
-                description = description.substring(0, 500) + '...';
-            }
+    const tags = [];
+    $('.list01 a[href*="the-loai"], a[href*="the-loai"]').each((_, el) => {
+      const t = $(el).text().trim();
+      if (t && !tags.includes(t) && tags.length < 6) tags.push(t);
+    });
 
-            const tags = [];
-            $('.fx-genres a.fx-genre').each((i, el) => {
-                const tagText = $(el).text().trim();
-                if (tagText) tags.push(tagText);
-            });
+    const chapters = [];
+    const seenCh = new Set();
+    $('.works-chapter-item a, .name-chap a').each((_, el) => {
+      const chTitle = $(el).text().replace(/\s+/g, ' ').trim();
+      const chHref = $(el).attr('href') || '';
+      const chSlug = extractSlug(chHref);
+      if (chTitle && chSlug && !/^Đọc\s/i.test(chTitle) && !seenCh.has(chSlug)) {
+        seenCh.add(chSlug);
+        chapters.push({
+          id: chSlug,
+          title: chTitle,
+          comicId: cleanId,
+          source: 'FoxTruyen',
+        });
+      }
+    });
 
-            const chapters = [];
-            $('.fx-chap-list li.fx-chap-item').each((i, el) => {
-                const chapterLink = $(el).find('a.fx-chap-item__name').first();
-                const chapterTitle = chapterLink.text().trim();
-                const chapterHref = chapterLink.attr('href') || '';
-                const chapterSlug = extractComicSlug(chapterHref);
+    return {
+      id: cleanId,
+      title,
+      source: 'FoxTruyen',
+      coverUrl,
+      description,
+      author,
+      status,
+      tags,
+      chapters,
+      originalUrl: url,
+    };
+  },
 
-                if (chapterTitle && chapterHref) {
-                    chapters.push({
-                        id: chapterSlug || chapterHref,
-                        title: chapterTitle,
-                        comicId: comicId,
-                        source: "FoxTruyen"
-                    });
-                }
-            });
+  async getPages(params) {
+    const chapterId = params.chapterId;
+    if (!chapterId) throw new Error('chapterId is required');
 
-            return {
-                id: comicId,
-                title: title,
-                source: "FoxTruyen",
-                coverUrl: coverUrl,
-                description: description,
-                author: author,
-                status: status,
-                tags: tags.slice(0, 6),
-                chapters: chapters
-            };
-        } catch (error) {
-            throw new Error("Failed to load FoxTruyen details for: " + comicId + ". Error: " + error.message);
-        }
-    },
+    const cleanSlug = chapterId.replace(/\.html$/i, '');
+    const url = `${BASE_URL}/truyen-tranh/${cleanSlug}.html`;
+    const res = await axios.get(url, { headers: HEADERS, timeout: 15000 });
+    const $ = cheerio.load(res.data);
 
-    async getPages(params) {
-        const chapterId = params.chapterId;
-        if (!chapterId) {
-            throw new Error("chapterId is required");
-        }
+    const pages = [];
+    $('.page-chapter img, .chapter_content img, .content_detail img').each((_, el) => {
+      const src =
+        $(el).attr('data-original') || $(el).attr('data-src') || $(el).attr('src') || '';
+      if (src && src.startsWith('http') && !pages.includes(src)) {
+        pages.push(src);
+      }
+    });
 
-        try {
-            const slug = chapterId.endsWith('.html') ? chapterId : chapterId + '.html';
-            const url = BASE_URL + '/truyen-tranh/' + slug;
-            const response = await axios.get(url, { headers: HEADERS, timeout: 15000 });
-            const $ = cheerio.load(response.data);
-
-            const pages = [];
-            $('.content_detail img.lazy, .content_detail_manga img.lazy').each((i, el) => {
-                const src = $(el).attr('data-src') || $(el).attr('src') || '';
-                if (src && !pages.includes(src)) {
-                    pages.push(src);
-                }
-            });
-
-            return pages;
-        } catch (error) {
-            throw new Error("Failed to fetch pages for chapter: " + chapterId + ". Error: " + error.message);
-        }
-    }
+    return pages;
+  },
 };

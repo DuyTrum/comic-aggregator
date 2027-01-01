@@ -208,7 +208,8 @@ module.exports = {
                 author: author,
                 status: status,
                 tags: tags.slice(0, 6),
-                chapters: chapters
+                chapters: chapters,
+                originalUrl: url
             };
         } catch (error) {
             throw new Error("Failed to load TruyenQQ details for: " + comicId + ". Error: " + error.message);

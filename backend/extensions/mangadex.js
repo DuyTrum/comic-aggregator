@@ -173,7 +173,8 @@ module.exports = {
                 author: "MangaDex Creator",
                 status: manga.attributes.status === 'completed' ? 'Đã hoàn thành' : 'Đang tiến hành',
                 tags: manga.attributes.tags.slice(0, 4).map(t => t.attributes.name.en),
-                chapters: chapters
+                chapters: chapters,
+                originalUrl: `https://mangadex.org/title/${comicId}`
             };
         } catch (error) {
             throw new Error(`Failed to load MangaDex details for: ${comicId}. Error: ` + error.message);

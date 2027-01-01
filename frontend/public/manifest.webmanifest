@@ -1,0 +1,26 @@
+{
+  "name": "ComicAggregator - Đọc Truyện Đa Nguồn",
+  "short_name": "ComAggref",
+  "description": "Trình đọc truyện tranh đa nguồn siêu nhẹ, không quảng cáo, hỗ trợ offline và đồng bộ.",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "portrait-primary",
+  "background_color": "#222226",
+  "theme_color": "#222226",
+  "lang": "vi",
+  "icons": [
+    {
+      "src": "icons/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "icons/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ]
+}

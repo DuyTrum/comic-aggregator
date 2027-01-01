@@ -12,13 +12,20 @@
   <!-- Comic Info Header -->
   <div class="comic-header card-glass">
     <div class="cover-wrapper">
-      <img [src]="comic.coverUrl" [alt]="comic.title" class="detail-cover">
+      <img [appSmartImg]="comic.coverUrl" [alt]="comic.title" class="detail-cover">
     </div>
     <div class="header-info">
       <span class="source-tag">{{ comic.source }}</span>
       <h1 class="comic-title">{{ comic.title }}</h1>
       <p class="comic-meta"><strong>Tác giả:</strong> {{ comic.author }}</p>
       <p class="comic-meta"><strong>Trạng thái:</strong> {{ comic.status }}</p>
+      <p class="comic-meta" *ngIf="comic.originalUrl">
+        <strong>Nguồn gốc:</strong> 
+        <a [href]="comic.originalUrl" target="_blank" class="original-link">
+          Ghé thăm trang web gốc
+          <span class="material-symbols-outlined link-icon" style="font-size: 0.95rem; vertical-align: middle; margin-left: 2px;">open_in_new</span>
+        </a>
+      </p>
       
       <div class="tags-container">
         <span *ngFor="let tag of comic.tags" class="tag-badge">{{ tag }}</span>
@@ -39,7 +46,25 @@
           </span>
           <span>{{ isBookmarked ? 'Đã theo dõi' : 'Theo dõi' }}</span>
         </button>
+
+        <!-- AI Story Recap (No Spoiler) Button -->
+        <button (click)="generateAiRecap()" [disabled]="isLoadingRecap" class="btn-secondary">
+          <span class="material-symbols-outlined btn-icon" [class.rotating]="isLoadingRecap">auto_awesome</span>
+          <span>{{ isLoadingRecap ? 'AI đang tóm tắt...' : (lastReadProgress ? 'AI Nhắc cốt truyện' : 'AI Giới thiệu nhanh') }}</span>
+        </button>
       </div>
+    </div>
+  </div>
+
+  <!-- AI Recap Result Box -->
+  <div *ngIf="aiRecapText || aiDetailError" class="detail-section card-glass ai-box">
+    <div *ngIf="aiDetailError" class="ai-inline-error">
+      <span>{{ aiDetailError }}</span>
+      <a routerLink="/ai" class="original-link">Mở cài đặt AI</a>
+    </div>
+    <div *ngIf="aiRecapText">
+      <h2 class="section-title">AI Tóm tắt không lộ Spoiler</h2>
+      <p class="comic-description ai-preline">{{ aiRecapText }}</p>
     </div>
   </div>
 
@@ -47,6 +72,55 @@
   <div class="detail-section card-glass">
     <h2 class="section-title">Tóm tắt nội dung</h2>
     <p class="comic-description">{{ comic.description }}</p>
+  </div>
+
+  <!-- AI Similar Comics Section -->
+  <div class="detail-section card-glass">
+    <div class="similar-header-row">
+      <h2 class="section-title" style="margin-bottom: 0;">Truyện tương tự (AI đề xuất)</h2>
+      <button (click)="loadSimilarComics()" [disabled]="isLoadingSimilar" class="btn-secondary">
+        <span class="material-symbols-outlined btn-icon" [class.rotating]="isLoadingSimilar">auto_awesome</span>
+        <span>{{ isLoadingSimilar ? 'Đang phân tích...' : (similarComics.length ? 'Gợi ý lại' : 'Tìm truyện tương tự') }}</span>
+      </button>
+    </div>
+
+    <p *ngIf="!isLoadingSimilar && similarComics.length === 0" class="similar-hint">
+      Bấm "Tìm truyện tương tự" để AI phân tích cốt truyện, phong cách của <strong>{{ comic.title }}</strong> và tự dò bản đọc trên 7 nguồn truyện.
+    </p>
+
+    <div *ngIf="similarComics.length > 0" class="similar-list">
+      <div *ngFor="let sim of similarComics" class="similar-item">
+        <div class="similar-top">
+          <div>
+            <span *ngIf="sim.matchScore" class="read-badge">{{ sim.matchScore }}% tương đồng</span>
+            <h3 class="similar-title">{{ sim.titleVi }} <small *ngIf="sim.titleAlt">({{ sim.titleAlt }})</small></h3>
+          </div>
+          <button
+            *ngIf="!sim.isSearchingMatches && (!sim.matchedComics || sim.matchedComics.length === 0)"
+            (click)="searchSimilarOnSources(sim)"
+            class="btn-secondary"
+            style="padding: 6px 14px; font-size: 0.82rem;">
+            Dò trên 7 nguồn
+          </button>
+        </div>
+        <p class="similar-reason">{{ sim.reason }}</p>
+
+        <div *ngIf="sim.isSearchingMatches" class="similar-searching">
+          <span class="material-symbols-outlined rotating" style="font-size: 1rem;">progress_activity</span>
+          <span>Đang tìm bản đọc trên 7 nguồn...</span>
+        </div>
+
+        <div *ngIf="!sim.isSearchingMatches && sim.matchedComics && sim.matchedComics.length > 0" class="similar-matches-grid">
+          <a *ngFor="let mc of sim.matchedComics" [routerLink]="['/comic', mc.id]" class="sim-match-card">
+            <img [appSmartImg]="mc.coverUrl" [alt]="mc.title" class="sim-match-cover" />
+            <div class="sim-match-meta">
+              <span class="sim-match-source">{{ mc.source }}</span>
+              <span class="sim-match-name">{{ mc.title }}</span>
+            </div>
+          </a>
+        </div>
+      </div>
+    </div>
   </div>
 
   <!-- Chapters Section -->
