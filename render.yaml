@@ -1,0 +1,30 @@
+services:
+  - type: web
+    name: comic-aggregator-node
+    runtime: node
+    plan: free
+    buildCommand: cd backend-node && npm install --omit=dev
+    startCommand: node backend-node/server.js
+    healthCheckPath: /api/health
+    buildFilter:
+      paths:
+        - backend-node/**
+        - backend/extensions/**
+        - render.yaml
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: DATABASE_URL
+        sync: false
+      - key: JWT_SECRET
+        generateValue: true
+      - key: EXTENSIONS_DIR
+        value: ../backend/extensions
+      - key: CACHE_DIR
+        value: /tmp/image_cache
+      - key: DOWNLOAD_DIR
+        value: /tmp/downloads
+      - key: ALLOWED_ORIGIN
+        value: https://comic-aggregator-pi.vercel.app
+      - key: GEMINI_API_KEY
+        sync: false

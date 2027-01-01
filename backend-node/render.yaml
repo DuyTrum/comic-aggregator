@@ -1,19 +1,25 @@
+# Canonical Render Blueprint is at the repository root: ../render.yaml
+# (Render isolates `rootDir`, so keeping rootDir at repo root ensures backend/extensions is accessible.)
 services:
   - type: web
     name: comic-aggregator-node
     runtime: node
     plan: free
-    rootDir: backend-node
-    buildCommand: npm install --omit=dev
-    startCommand: node server.js
+    buildCommand: cd backend-node && npm install --omit=dev
+    startCommand: node backend-node/server.js
     healthCheckPath: /api/health
+    buildFilter:
+      paths:
+        - backend-node/**
+        - backend/extensions/**
+        - render.yaml
     envVars:
       - key: NODE_ENV
         value: production
       - key: DATABASE_URL
         sync: false
       - key: JWT_SECRET
-        sync: false
+        generateValue: true
       - key: EXTENSIONS_DIR
         value: ../backend/extensions
       - key: CACHE_DIR
@@ -21,6 +27,6 @@ services:
       - key: DOWNLOAD_DIR
         value: /tmp/downloads
       - key: ALLOWED_ORIGIN
-        sync: false
+        value: https://comic-aggregator-pi.vercel.app
       - key: GEMINI_API_KEY
         sync: false
