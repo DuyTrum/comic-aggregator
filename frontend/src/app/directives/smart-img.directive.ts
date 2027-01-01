@@ -33,6 +33,7 @@ export class SmartImgDirective implements OnChanges, OnDestroy {
     }
 
     if (!isNativeMobile() || !this.nativeScraper.needsNativeImageFetch(url)) {
+      imgEl.referrerPolicy = 'no-referrer';
       imgEl.src = url;
       return;
     }

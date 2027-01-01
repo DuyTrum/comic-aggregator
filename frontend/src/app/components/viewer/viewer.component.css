@@ -757,6 +757,10 @@
     max-width: none;
     padding: 8px 34px 8px 12px;
     font-size: 0.88rem;
+    appearance: none !important;
+    -webkit-appearance: none !important;
+    -moz-appearance: none !important;
+    background-image: none !important;
   }
 
   /* Bottom-sheet Settings & AI Translate Drawer */

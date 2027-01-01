@@ -289,6 +289,7 @@
   transition: var(--transition);
   display: inline-flex;
   align-items: center;
+  margin-left: 6px;
 }
 
 .original-link:hover {
