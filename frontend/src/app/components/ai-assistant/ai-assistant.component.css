@@ -678,22 +678,147 @@
 
 @media (max-width: 768px) {
   .ai-page-container {
-    padding: 14px 12px 30px;
+    padding: 12px 12px 24px;
+    gap: 14px;
+  }
+
+  .ai-hero,
+  .finder-card,
+  .candidate-card,
+  .chat-card,
+  .foryou-header {
+    padding: 14px;
+    gap: 12px;
+  }
+
+  .ai-hero-title-group h1 {
+    font-size: 1.28rem;
+  }
+
+  .ai-sparkle {
+    font-size: 1.5rem !important;
+  }
+
+  .ai-hero-title-group p {
+    font-size: 0.85rem;
+  }
+
+  .key-toggle-btn {
+    width: 100%;
+    justify-content: center;
+  }
+
+  .ai-tabs {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+    scrollbar-width: none;
+    padding-top: 12px;
+    gap: 8px;
+  }
+
+  .ai-tabs::-webkit-scrollbar,
+  .chat-quick-prompts::-webkit-scrollbar {
+    display: none;
+  }
+
+  .ai-tab-btn {
+    flex-shrink: 0;
+    padding: 8px 13px;
+    font-size: 0.82rem;
+    gap: 6px;
   }
 
   .finder-grid {
     grid-template-columns: 1fr;
+    gap: 14px;
   }
 
   .dropzone {
-    min-height: 180px;
+    min-height: 165px;
+    padding: 16px 12px;
+  }
+
+  .drop-icon {
+    font-size: 2.3rem !important;
+  }
+
+  .find-submit-btn,
+  .foryou-header .btn-primary {
+    width: 100%;
+    justify-content: center;
   }
 
   .key-input-row {
     flex-direction: column;
   }
 
+  .key-input-row .btn-primary {
+    justify-content: center;
+  }
+
+  .cand-title {
+    font-size: 1.15rem;
+  }
+
+  .mini-comics-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+  }
+
+  .chat-quick-prompts {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+    scrollbar-width: none;
+    padding-bottom: 2px;
+  }
+
+  .chat-quick-prompts .sample-chip {
+    flex-shrink: 0;
+    white-space: nowrap;
+  }
+
+  .chat-messages {
+    min-height: 220px;
+    max-height: 50dvh;
+  }
+
   .chat-bubble {
-    max-width: 92%;
+    max-width: 90%;
+    padding: 10px 13px;
+  }
+
+  .chat-text {
+    font-size: 0.9rem;
+  }
+
+  .chat-attached-img {
+    max-width: 100%;
+  }
+
+  .chat-input-bar {
+    gap: 8px;
+  }
+
+  .chat-input-bar .input-field {
+    min-width: 0;
+    padding: 10px 14px;
+  }
+
+  .chat-input-bar .btn-primary {
+    padding: 10px 14px;
+    flex-shrink: 0;
+  }
+
+  .modal-backdrop {
+    align-items: flex-end;
+    padding: 0;
+  }
+
+  .quick-search-modal {
+    border-radius: 20px 20px 0 0;
+    max-height: 85dvh;
+    padding: 16px 14px calc(20px + env(safe-area-inset-bottom, 0px));
   }
 }

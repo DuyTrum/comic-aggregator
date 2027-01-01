@@ -252,7 +252,74 @@
 }
 
 @media (max-width: 768px) {
+  .analytics-container {
+    padding: 14px 12px 28px;
+    gap: 16px;
+  }
+
+  .analytics-header {
+    padding: 16px 14px;
+  }
+
+  .analytics-header h2 {
+    font-size: 1.3rem;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+
+  .analytics-header p {
+    font-size: 0.86rem;
+  }
+
+  .metrics-grid {
+    grid-template-columns: 1fr;
+    gap: 10px;
+    margin-bottom: 16px;
+  }
+
+  .metric-card {
+    padding: 14px;
+    gap: 14px;
+  }
+
+  .metric-icon {
+    width: 48px;
+    height: 48px;
+    flex-shrink: 0;
+  }
+
+  .metric-value {
+    font-size: 1.5rem;
+  }
+
   .details-grid {
     grid-template-columns: 1fr;
+    gap: 14px;
+  }
+
+  .chart-box,
+  .recent-reads-section {
+    padding: 16px 14px;
+  }
+
+  .chart-title {
+    font-size: 1.05rem;
+  }
+
+  .recent-grid {
+    grid-template-columns: 1fr;
+    gap: 10px;
+  }
+
+  .recent-card {
+    padding: 12px;
+    gap: 12px;
+  }
+
+  .recent-cover {
+    width: 56px;
+    height: 78px;
+    flex-shrink: 0;
   }
 }

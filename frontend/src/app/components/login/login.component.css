@@ -77,3 +77,18 @@
 .auth-link:hover {
   text-decoration: underline;
 }
+
+@media (max-width: 640px) {
+  .auth-wrapper {
+    min-height: calc(100dvh - var(--header-height) - 70px);
+    padding: 14px 12px;
+  }
+
+  .auth-card {
+    padding: 26px 18px;
+  }
+
+  .auth-title {
+    font-size: 1.45rem;
+  }
+}

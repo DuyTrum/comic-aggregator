@@ -131,6 +131,14 @@
         </div>
       </div>
 
+      <!-- Mobile quick links for Analytics & Admin -->
+      <a *ngIf="authService.isAuthenticated()" routerLink="/analytics" class="btn-icon-only show-mobile-only" routerLinkActive="active-icon" title="Thống kê">
+        <span class="material-symbols-outlined">monitoring</span>
+      </a>
+      <a *ngIf="authService.isAdmin()" routerLink="/admin" class="btn-icon-only show-mobile-only" routerLinkActive="active-icon" title="Quản trị">
+        <span class="material-symbols-outlined">settings</span>
+      </a>
+
       <!-- Server Connection Config Button -->
       <button (click)="openServerModal()" class="btn-icon-only" title="Cấu hình máy chủ đồng bộ">
         <span class="material-symbols-outlined">dns</span>
@@ -138,7 +146,10 @@
 
       <ng-container *ngIf="authService.isAuthenticated(); else guestTpl">
         <span class="user-greeting">Hi, <strong>{{ authService.currentUser()?.username }}</strong></span>
-        <button (click)="logout()" class="btn-secondary btn-compact">Đăng xuất</button>
+        <button (click)="logout()" class="btn-secondary btn-compact hide-xs-text" title="Đăng xuất">
+          <span class="material-symbols-outlined show-mobile-only" style="font-size: 1.15rem;">logout</span>
+          <span class="hide-xs-label">Đăng xuất</span>
+        </button>
       </ng-container>
       <ng-template #guestTpl>
         <a routerLink="/login" class="btn-secondary btn-compact">Đăng nhập</a>

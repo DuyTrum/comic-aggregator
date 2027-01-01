@@ -30,12 +30,15 @@ export class ViewerComponent implements OnInit, OnDestroy {
   mode: 'webtoon' | 'manga' = 'webtoon';
   brightness = 100;
   showSettings = false;
+  showChrome = true;
   theme: 'black' | 'dark' | 'sepia' | 'light' = 'black';
   webtoonWidth = 800;
   alignment: 'center' | 'left' = 'center';
   
-  // Manga pagination state
+  // Manga pagination & touch swipe state
   currentMangaPageIndex = 0;
+  private touchStartX = 0;
+  private touchStartY = 0;
 
   // AI Page Translation state
   showTranslationPanel = false;
@@ -551,6 +554,53 @@ export class ViewerComponent implements OnInit, OnDestroy {
     if (newChapterId && newChapterId !== this.chapterId) {
       this.router.navigate(['/read', this.comicId, newChapterId]);
     }
+  }
+
+  toggleChrome() {
+    if (this.showSettings || this.showTranslationPanel) {
+      this.closeOverlays();
+      return;
+    }
+    this.showChrome = !this.showChrome;
+  }
+
+  closeOverlays() {
+    this.showSettings = false;
+    this.showTranslationPanel = false;
+  }
+
+  onMangaTouchStart(event: TouchEvent) {
+    if (event.touches.length !== 1) return;
+    this.touchStartX = event.touches[0].clientX;
+    this.touchStartY = event.touches[0].clientY;
+  }
+
+  onMangaTouchEnd(event: TouchEvent) {
+    if (event.changedTouches.length !== 1) return;
+    const dx = event.changedTouches[0].clientX - this.touchStartX;
+    const dy = event.changedTouches[0].clientY - this.touchStartY;
+    if (Math.abs(dx) > 50 && Math.abs(dx) > Math.abs(dy) * 1.4) {
+      if (dx < 0) {
+        this.nextMangaPage();
+      } else {
+        this.prevMangaPage();
+      }
+    }
+  }
+
+  onMangaTap(event: MouseEvent) {
+    if (isPlatformBrowser(this.platformId) && window.innerWidth <= 768) {
+      const ratio = event.clientX / window.innerWidth;
+      if (ratio < 0.25) {
+        this.prevMangaPage();
+        return;
+      }
+      if (ratio > 0.75) {
+        this.nextMangaPage();
+        return;
+      }
+    }
+    this.toggleChrome();
   }
 
   async translateVisiblePage(): Promise<void> {

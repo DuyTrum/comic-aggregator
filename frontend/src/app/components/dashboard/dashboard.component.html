@@ -121,9 +121,9 @@
     <!-- Search Form -->
     <form (ngSubmit)="onSearch()" class="search-form">
       <input type="text" [(ngModel)]="searchQuery" name="search" class="input-field search-input" [placeholder]="selectedSource === 'ALL' ? 'Tìm kiếm đồng thời trên tất cả các nguồn truyện...' : 'Tìm kiếm truyện trong nguồn ' + selectedSource + '...'">
-      <button type="submit" class="btn-primary">
+      <button type="submit" class="btn-primary search-submit-btn">
         <span class="material-symbols-outlined btn-icon">search</span>
-        <span>Tìm kiếm</span>
+        <span class="search-btn-label">Tìm kiếm</span>
       </button>
     </form>
   </div>
