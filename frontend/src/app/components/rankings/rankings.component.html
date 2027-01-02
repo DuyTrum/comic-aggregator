@@ -1,0 +1,150 @@
+<div class="rankings-page">
+  <!-- Editorial Hero Header -->
+  <section class="rankings-hero">
+    <div class="hero-left">
+      <div class="hero-kicker">
+        <span class="material-symbols-outlined">leaderboard</span>
+        <span>Bảng Xếp Hạng &amp; Đề Cử</span>
+      </div>
+      <h1 class="hero-title">{{ currentTabMeta.label }}</h1>
+      <p class="hero-subtitle">{{ currentTabMeta.subtitle }}</p>
+    </div>
+
+    <div class="hero-source-pill" *ngIf="actualSource">
+      <span class="material-symbols-outlined">database</span>
+      <span>Nguồn dữ liệu: <strong>{{ actualSource }}</strong></span>
+    </div>
+  </section>
+
+  <!-- Ranking Period / Category Tabs -->
+  <div class="tabs-bar">
+    <button
+      *ngFor="let tab of tabs"
+      type="button"
+      (click)="selectTab(tab.key)"
+      class="period-tab"
+      [class.active]="activeTab === tab.key">
+      <span class="material-symbols-outlined period-tab-icon">{{ tab.icon }}</span>
+      <span>{{ tab.label }}</span>
+    </button>
+  </div>
+
+  <!-- Source Selector Chips -->
+  <div class="sources-row" *ngIf="extensions.length > 0">
+    <span class="sources-label">Nguồn:</span>
+    <div class="sources-scroll">
+      <button
+        *ngFor="let ext of extensions"
+        type="button"
+        (click)="selectSource(ext.name)"
+        class="source-chip"
+        [class.active]="selectedSource === ext.name"
+        [class.blocked-chip]="comicService.isSourceBlocked(ext.name)"
+        [title]="comicService.isSourceBlocked(ext.name) ? ext.name + ' đang bị chặn IP cloud (403), sẽ tự động lấy từ TruyenQQ' : ext.name">
+        <span>{{ ext.name }}</span>
+        <span *ngIf="comicService.isSourceBlocked(ext.name)" class="material-symbols-outlined chip-blocked-icon">cloud_off</span>
+      </button>
+    </div>
+  </div>
+
+  <!-- Fallback Info Banner -->
+  <div *ngIf="fallbackUsed && !isLoading" class="fallback-notice">
+    <span class="material-symbols-outlined">info</span>
+    <span>
+      Nguồn <strong>{{ selectedSource }}</strong> đang chặn IP máy chủ cloud (403), hệ thống đã tự động hiển thị bảng xếp hạng từ <strong>{{ actualSource }}</strong> để không bị gián đoạn.
+    </span>
+  </div>
+
+  <!-- Offline Notice -->
+  <div *ngIf="!offlineStorage.isOnline()" class="empty-card card-glass">
+    <span class="material-symbols-outlined empty-icon">wifi_off</span>
+    <p>Bạn đang ngoại tuyến. Hãy kết nối mạng để xem bảng xếp hạng mới nhất.</p>
+  </div>
+
+  <!-- Loader -->
+  <div *ngIf="isLoading" class="loader-wrap">
+    <div class="spinner"></div>
+    <span>Đang tải bảng xếp hạng {{ currentTabMeta.label }}...</span>
+  </div>
+
+  <!-- Empty -->
+  <div *ngIf="!isLoading && offlineStorage.isOnline() && comics.length === 0" class="empty-card card-glass">
+    <span class="material-symbols-outlined empty-icon">auto_stories</span>
+    <p>Chưa tải được dữ liệu xếp hạng từ nguồn này. Hãy thử chọn TruyenQQ.</p>
+    <button type="button" (click)="selectSource('TruyenQQ')" class="btn-primary">Chuyển sang TruyenQQ</button>
+  </div>
+
+  <!-- Top 3 Podium Cards -->
+  <section *ngIf="!isLoading && topThree.length > 0" class="podium-grid">
+    <a
+      *ngFor="let comic of topThree; let i = index; trackBy: trackByComic"
+      [routerLink]="['/comic', comic.id]"
+      class="podium-card card-glass"
+      [class.podium-1]="i === 0"
+      [class.podium-2]="i === 1"
+      [class.podium-3]="i === 2">
+      <div class="podium-rank-ribbon">
+        <span class="material-symbols-outlined ribbon-icon">emoji_events</span>
+        <span>TOP {{ i + 1 }}</span>
+      </div>
+
+      <div class="podium-body">
+        <div class="podium-cover-wrap">
+          <img [appSmartImg]="comic.coverUrl" [imgPriority]="'high'" [alt]="comic.title" class="podium-cover" />
+          <span *ngIf="comic.isHot" class="podium-hot-pill">HOT</span>
+        </div>
+
+        <div class="podium-info">
+          <h2 class="podium-title" [title]="comic.title">{{ comic.title }}</h2>
+          <div class="podium-meta-list">
+            <span *ngIf="comic.latestChapter" class="meta-chip">
+              <span class="material-symbols-outlined meta-icon">menu_book</span>
+              {{ comic.latestChapter }}
+            </span>
+            <span *ngIf="comic.views" class="meta-chip views-chip">
+              <span class="material-symbols-outlined meta-icon">visibility</span>
+              {{ comic.views }} lượt xem
+            </span>
+            <span class="meta-chip source-chip-mini">
+              {{ comic.source }}
+            </span>
+          </div>
+          <span class="podium-cta">Đọc ngay →</span>
+        </div>
+      </div>
+    </a>
+  </section>
+
+  <!-- Ranks #4 onwards -->
+  <section *ngIf="!isLoading && remainingComics.length > 0" class="rest-section card-glass">
+    <div class="rest-header">
+      <h3>Thứ hạng #4 – #{{ comics.length }}</h3>
+      <span class="rest-count">{{ comics.length }} bộ truyện</span>
+    </div>
+
+    <div class="rest-list">
+      <a
+        *ngFor="let comic of remainingComics; let i = index; trackBy: trackByComic"
+        [routerLink]="['/comic', comic.id]"
+        class="rest-row">
+        <span class="rest-rank">{{ i + 4 < 10 ? '0' + (i + 4) : (i + 4) }}</span>
+        <img [appSmartImg]="comic.coverUrl" [alt]="comic.title" class="rest-thumb" />
+        <div class="rest-info">
+          <div class="rest-title-line">
+            <strong class="rest-title" [title]="comic.title">{{ comic.title }}</strong>
+            <span *ngIf="comic.isHot" class="mini-hot-badge">HOT</span>
+          </div>
+          <div class="rest-meta-line">
+            <span *ngIf="comic.latestChapter" class="rest-chap">{{ comic.latestChapter }}</span>
+            <span *ngIf="comic.views" class="rest-views">
+              <span class="material-symbols-outlined rest-eye">visibility</span>
+              {{ comic.views }}
+            </span>
+            <span class="rest-source">{{ comic.source }}</span>
+          </div>
+        </div>
+        <span class="material-symbols-outlined rest-arrow">chevron_right</span>
+      </a>
+    </div>
+  </section>
+</div>

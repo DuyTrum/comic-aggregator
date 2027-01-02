@@ -154,6 +154,48 @@ public class ProxyController {
     }
 
     // Real API endpoints calling scraper extension via Node.js Runner
+    @PostMapping("/rankings")
+    public ResponseEntity<?> proxyRankings(@RequestBody Map<String, Object> body) {
+        String source = (String) body.get("source");
+        String type = (String) body.get("type");
+        if (source == null || source.trim().isEmpty()) {
+            source = "TruyenQQ";
+        }
+        if (type == null || type.trim().isEmpty()) {
+            type = "week";
+        }
+
+        try {
+            String resultJson = scraperService.runExtension(source, "getRankings", Map.of("type", type));
+            Object items = objectMapper.readValue(resultJson, Object.class);
+            return ResponseEntity.ok(Map.of(
+                    "items", items,
+                    "type", type,
+                    "requestedSource", source,
+                    "actualSource", source,
+                    "fallbackUsed", false
+            ));
+        } catch (Exception e) {
+            if (!"TruyenQQ".equalsIgnoreCase(source)) {
+                try {
+                    String fbJson = scraperService.runExtension("TruyenQQ", "getRankings", Map.of("type", type));
+                    Object items = objectMapper.readValue(fbJson, Object.class);
+                    return ResponseEntity.ok(Map.of(
+                            "items", items,
+                            "type", type,
+                            "requestedSource", source,
+                            "actualSource", "TruyenQQ",
+                            "fallbackUsed", true
+                    ));
+                } catch (Exception ignored) {
+                    // fall through
+                }
+            }
+            return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR)
+                    .body(Map.of("error", "Failed to load rankings: " + e.getMessage()));
+        }
+    }
+
     @PostMapping("/browse")
     public ResponseEntity<?> proxyBrowse(@RequestBody Map<String, Object> body) {
         String source = (String) body.get("source");

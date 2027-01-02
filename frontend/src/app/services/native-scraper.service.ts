@@ -240,6 +240,11 @@ export class NativeScraperService {
     query?: string,
     filters?: { status?: string; genres?: string[]; sortBy?: string }
   ): Promise<Comic[]> {
+    const q = (query || '').trim();
+    const sortBy = (filters?.sortBy || '').toLowerCase();
+    if (!q && ['hot', 'views', 'day', 'week', 'month'].includes(sortBy)) {
+      return this.getRankings(source, sortBy);
+    }
     const src = (source || 'TruyenQQ').toLowerCase();
     if (src === 'foxtruyen') return this.browseTruyenClone(FOXTRUYEN_BASE, 'FoxTruyen', query);
     if (src === 'nettruyen') return this.browseMojoSite(await this.getNetTruyenBase(), 'NetTruyen', query, filters);
@@ -247,6 +252,192 @@ export class NativeScraperService {
     if (src === 'doctruyen3q') return this.browseDocTruyen3Q(query);
     if (src === 'mangapill') return this.browseMangaPill(query);
     return this.browseTruyenQQ(query);
+  }
+
+  async getRankings(source: string, type = 'week'): Promise<Comic[]> {
+    const src = (source || 'TruyenQQ').toLowerCase();
+    const t = (type || 'week').toLowerCase();
+
+    if (src === 'foxtruyen') {
+      const path =
+        t === 'hot' ? '/' : t === 'day' ? '/top-ngay.html' : t === 'month' ? '/top-thang.html' : t === 'views' ? '/truyen-yeu-thich.html' : '/top-tuan.html';
+      return this.scrapeTruyenRankings(FOXTRUYEN_BASE, 'FoxTruyen', path, t === 'hot');
+    }
+    if (src === 'nettruyen') {
+      const base = await this.getNetTruyenBase();
+      const path =
+        t === 'hot' ? '/truyen-tranh-hot' : t === 'day' ? '/tim-truyen?sort=13' : t === 'month' ? '/tim-truyen?sort=11' : t === 'views' ? '/tim-truyen?sort=10' : '/tim-truyen?sort=12';
+      return this.scrapeMojoRankings(base, 'NetTruyen', path, t === 'hot');
+    }
+    if (src === 'nhattruyen') {
+      const path =
+        t === 'hot' ? '/truyen-tranh-hot' : t === 'day' ? '/tim-truyen?sort=13' : t === 'month' ? '/tim-truyen?sort=11' : t === 'views' ? '/tim-truyen?sort=10' : '/tim-truyen?sort=12';
+      return this.scrapeMojoRankings(NHATTRUYEN_BASE, 'NhatTruyen', path, t === 'hot');
+    }
+    if (src === 'doctruyen3q') {
+      const path =
+        t === 'hot' ? '/hot' : t === 'day' ? '/tim-truyen?sort=6' : t === 'month' ? '/tim-truyen?sort=3' : t === 'views' ? '/tim-truyen?sort=2' : '/tim-truyen?sort=5';
+      return this.scrapeDocTruyen3QRankings(path, t === 'hot');
+    }
+    if (src === 'mangapill') {
+      const list = await this.browseMangaPill();
+      return list.map((c, idx) => ({ ...c, rank: idx + 1, isHot: t === 'hot' || idx < 10 }));
+    }
+
+    const path =
+      t === 'hot'
+        ? '/'
+        : t === 'day'
+          ? '/top-ngay.html'
+          : t === 'month'
+            ? '/top-thang.html'
+            : t === 'views'
+              ? '/tim-kiem-nang-cao.html?sort=4'
+              : '/top-tuan.html';
+    return this.scrapeTruyenRankings(TRUYENQQ_BASE, 'TruyenQQ', path, t === 'hot');
+  }
+
+  private formatViewCount(raw: string): string {
+    if (!raw) return '';
+    const cleaned = raw.trim();
+    if (/[KMB]$/i.test(cleaned)) return cleaned.toUpperCase();
+    const num = parseInt(cleaned.replace(/[^\d]/g, ''), 10);
+    if (!num || isNaN(num)) return '';
+    if (num >= 1_000_000) return (num / 1_000_000).toFixed(1).replace(/\.0$/, '') + 'M';
+    if (num >= 1_000) return (num / 1_000).toFixed(1).replace(/\.0$/, '') + 'K';
+    return String(num);
+  }
+
+  private async scrapeTruyenRankings(
+    baseUrl: string,
+    sourceName: string,
+    path: string,
+    isHotMode: boolean
+  ): Promise<Comic[]> {
+    const res = await CapacitorHttp.get({
+      url: `${baseUrl}${path}`,
+      headers: { 'User-Agent': CHROME_UA, Referer: baseUrl + '/' }
+    });
+    const doc = this.parseHtml(res.data);
+    const selector = isHotMode && doc.querySelectorAll('#div_suggest li').length > 0
+      ? '#div_suggest li'
+      : 'ul.list_grid li, .comic-item';
+    const comics: Comic[] = [];
+    const seen = new Set<string>();
+    doc.querySelectorAll(selector).forEach((el) => {
+      const titleEl = el.querySelector('.book_name a, a.book_name');
+      const title = (titleEl?.textContent || '').trim();
+      const href = titleEl?.getAttribute('href') || el.querySelector('.book_avatar a')?.getAttribute('href') || '';
+      const slug = this.extractSlug(href, true);
+      const img = el.querySelector('.book_avatar img, .image-cover img');
+      const coverUrl = img?.getAttribute('src') || img?.getAttribute('data-src') || img?.getAttribute('data-original') || '';
+      const latestChapter = (el.querySelector('.last_chapter a')?.textContent || '').trim();
+      const moreText = el.querySelector('.more-info')?.textContent || '';
+      const vm = moreText.match(/Lượt xem:\s*([\d,.\sKMB]+)/i);
+      const views = vm ? this.formatViewCount(vm[1]) : '';
+      if (title && slug && !seen.has(slug)) {
+        seen.add(slug);
+        comics.push({
+          id: `${sourceName}::${slug}`,
+          title,
+          source: sourceName,
+          coverUrl,
+          description: '',
+          author: sourceName,
+          status: 'Đang cập nhật',
+          tags: [],
+          views: views || undefined,
+          latestChapter: latestChapter || undefined,
+          isHot: isHotMode || el.querySelector('.type-label.hot') !== null,
+          rank: comics.length + 1
+        });
+      }
+    });
+    return comics;
+  }
+
+  private async scrapeMojoRankings(
+    baseUrl: string,
+    sourceName: string,
+    path: string,
+    isHotMode: boolean
+  ): Promise<Comic[]> {
+    const res = await CapacitorHttp.get({
+      url: `${baseUrl}${path}`,
+      headers: { 'User-Agent': CHROME_UA, Referer: baseUrl + '/' }
+    });
+    const doc = this.parseHtml(res.data);
+    const comics: Comic[] = [];
+    const seen = new Set<string>();
+    doc.querySelectorAll('.items .item').forEach((el) => {
+      const titleLink = el.querySelector('figcaption h3 a, .image a');
+      const title = (el.querySelector('figcaption h3 a')?.textContent || titleLink?.getAttribute('title') || '')
+        .replace(/^Truyện tranh\s+/i, '')
+        .trim();
+      const href = titleLink?.getAttribute('href') || '';
+      const m = href.match(/\/truyen-tranh\/([^/?#]+)/);
+      const id = m ? m[1] : '';
+      const img = el.querySelector('.image img');
+      const rawCover =
+        img?.getAttribute('data-original') || img?.getAttribute('data-src') || img?.getAttribute('data-retries') || img?.getAttribute('src') || '';
+      const views = (el.querySelector('.pull-left')?.textContent || '').trim().split(/\s+/)[0] || '';
+      const latestChapter = (el.querySelector('.chapter a')?.textContent || '').trim();
+      if (title && id && !seen.has(id)) {
+        seen.add(id);
+        comics.push({
+          id: `${sourceName}::${id}`,
+          title,
+          source: sourceName,
+          coverUrl: this.normalizeImg(rawCover, baseUrl),
+          description: '',
+          author: sourceName,
+          status: 'Đang cập nhật',
+          tags: [],
+          views: views || undefined,
+          latestChapter: latestChapter || undefined,
+          isHot: isHotMode,
+          rank: comics.length + 1
+        });
+      }
+    });
+    return comics;
+  }
+
+  private async scrapeDocTruyen3QRankings(path: string, isHotMode: boolean): Promise<Comic[]> {
+    const res = await CapacitorHttp.get({
+      url: `${DOCTRUYEN3Q_BASE}${path}`,
+      headers: { 'User-Agent': CHROME_UA, Referer: DOCTRUYEN3Q_BASE + '/' }
+    });
+    const doc = this.parseHtml(res.data);
+    const comics: Comic[] = [];
+    const seen = new Set<string>();
+    doc.querySelectorAll('.item-manga').forEach((el) => {
+      const linkEl = el.querySelector('h3 a, .caption h3 a, .image-item a');
+      const title = (el.querySelector('h3 a, .caption a')?.textContent || linkEl?.getAttribute('title') || '').trim();
+      const id = this.encodeRelPath(linkEl?.getAttribute('href') || '');
+      const img = el.querySelector('.image-item img, img');
+      const rawCover = img?.getAttribute('data-original') || img?.getAttribute('data-src') || img?.getAttribute('src') || '';
+      const views = (el.querySelector('.info-manga span')?.textContent || '').trim();
+      const latestChapter = (el.querySelector('.chapter-detail a')?.textContent || '').trim();
+      if (title && id && !seen.has(id)) {
+        seen.add(id);
+        comics.push({
+          id: `DocTruyen3Q::${id}`,
+          title,
+          source: 'DocTruyen3Q',
+          coverUrl: this.normalizeImg(rawCover, DOCTRUYEN3Q_BASE),
+          description: '',
+          author: 'DocTruyen3Q',
+          status: 'Đang cập nhật',
+          tags: [],
+          views: views || undefined,
+          latestChapter: latestChapter || undefined,
+          isHot: isHotMode,
+          rank: comics.length + 1
+        });
+      }
+    });
+    return comics;
   }
 
   async getDetail(source: string, realComicId: string): Promise<Comic & { chapters: Chapter[] }> {

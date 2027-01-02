@@ -115,12 +115,12 @@ async function seedExtensions(extensionsDir) {
   if (diskJsFiles.length === 0) return;
 
   const builtins = [
-    { name: 'TruyenQQ', filename: 'truyenqq.js', version: '1.1.0' },
-    { name: 'NetTruyen', filename: 'nettruyen.js', version: '1.0.0' },
-    { name: 'NhatTruyen', filename: 'nhattruyen.js', version: '1.0.0' },
-    { name: 'DocTruyen3Q', filename: 'doctruyen3q.js', version: '1.0.0' },
-    { name: 'FoxTruyen', filename: 'foxtruyen.js', version: '1.1.0' },
-    { name: 'MangaPill', filename: 'mangapill.js', version: '1.0.0' },
+    { name: 'TruyenQQ', filename: 'truyenqq.js', version: '1.2.0' },
+    { name: 'NetTruyen', filename: 'nettruyen.js', version: '1.2.0' },
+    { name: 'NhatTruyen', filename: 'nhattruyen.js', version: '1.2.0' },
+    { name: 'DocTruyen3Q', filename: 'doctruyen3q.js', version: '1.2.0' },
+    { name: 'FoxTruyen', filename: 'foxtruyen.js', version: '1.2.0' },
+    { name: 'MangaPill', filename: 'mangapill.js', version: '1.2.0' },
   ];
 
   // Single SELECT to inspect all current extensions in DB

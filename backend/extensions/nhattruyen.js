@@ -6,6 +6,8 @@ const BASE_URL = 'https://nhattruyenqq.com';
 const HEADERS = {
   'User-Agent':
     'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36',
+  Accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,image/webp,*/*;q=0.8',
+  'Accept-Language': 'vi-VN,vi;q=0.9,en-US;q=0.8,en;q=0.7',
   Referer: BASE_URL + '/',
 };
 
@@ -29,7 +31,7 @@ function extractChapterId(href) {
   return m[1].replace(/\/$/, '').replace(/\//g, '__');
 }
 
-function parseList($) {
+function parseList($, withRank = false) {
   const comics = [];
   const seen = new Set();
 
@@ -47,6 +49,9 @@ function parseList($) {
       img.attr('src') ||
       '';
     const coverUrl = normalizeImg(rawCover);
+    const viewRaw = ($el.find('.pull-left').first().text() || '').trim().split(/\s+/)[0] || '';
+    const latestChapter = $el.find('.chapter a').first().text().trim();
+    const isHot = $el.find('.icon-hot, .hot').length > 0;
 
     if (title && id && !seen.has(id)) {
       seen.add(id);
@@ -59,6 +64,10 @@ function parseList($) {
         author: 'NhatTruyen',
         status: 'Đang cập nhật',
         tags: [],
+        views: viewRaw || undefined,
+        latestChapter: latestChapter || undefined,
+        isHot: isHot || undefined,
+        rank: withRank ? comics.length + 1 : undefined,
       });
     }
   });
@@ -68,27 +77,56 @@ function parseList($) {
 
 module.exports = {
   name: 'NhatTruyen',
-  version: '1.0.0',
+  version: '1.2.0',
 
   async getLatest() {
     const res = await axios.get(`${BASE_URL}/`, { headers: HEADERS, timeout: 15000 });
-    return parseList(cheerio.load(res.data));
+    return parseList(cheerio.load(res.data), false);
+  },
+
+  async getRankings(params = {}) {
+    const type = (params.type || 'week').toLowerCase();
+    let path = '/tim-truyen?sort=12';
+    if (type === 'hot') path = '/truyen-tranh-hot';
+    else if (type === 'views') path = '/tim-truyen?sort=10';
+    else if (type === 'month') path = '/tim-truyen?sort=11';
+    else if (type === 'week') path = '/tim-truyen?sort=12';
+    else if (type === 'day') path = '/tim-truyen?sort=13';
+    else if (type === 'favorite') path = '/tim-truyen?sort=20';
+
+    const res = await axios.get(`${BASE_URL}${path}`, { headers: HEADERS, timeout: 15000 });
+    const list = parseList(cheerio.load(res.data), true);
+    return type === 'hot' ? list.map((c) => ({ ...c, isHot: true })) : list;
   },
 
   async search(params) {
     const query = (params.query || '').trim();
     const status = params.status || '';
-    if (!query && !status) return this.getLatest();
+    const sortBy = (params.sortBy || '').toLowerCase();
+
+    if (!query && !status && ['hot', 'views', 'day', 'week', 'month'].includes(sortBy)) {
+      return this.getRankings({ type: sortBy });
+    }
+    if (!query && !status) {
+      const list = await this.getLatest();
+      if (sortBy === 'title_asc') return list.sort((a, b) => a.title.localeCompare(b.title));
+      if (sortBy === 'title_desc') return list.sort((a, b) => b.title.localeCompare(a.title));
+      return list;
+    }
 
     let url = `${BASE_URL}/tim-truyen?`;
     const qs = [];
     if (query) qs.push(`keyword=${encodeURIComponent(query)}`);
     if (status === 'completed' || status === 'Đã hoàn thành') qs.push('status=2');
     else if (status === 'ongoing') qs.push('status=1');
+    if (sortBy === 'views' || sortBy === 'hot') qs.push('sort=10');
 
     url += qs.join('&');
     const res = await axios.get(url, { headers: HEADERS, timeout: 15000 });
-    return parseList(cheerio.load(res.data));
+    const list = parseList(cheerio.load(res.data), false);
+    if (sortBy === 'title_asc') list.sort((a, b) => a.title.localeCompare(b.title));
+    if (sortBy === 'title_desc') list.sort((a, b) => b.title.localeCompare(a.title));
+    return list;
   },
 
   async getDetail(params) {

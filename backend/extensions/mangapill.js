@@ -6,6 +6,8 @@ const BASE_URL = 'https://mangapill.com';
 const HEADERS = {
   'User-Agent':
     'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36',
+  Accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,image/webp,*/*;q=0.8',
+  'Accept-Language': 'en-US,en;q=0.9',
   Referer: BASE_URL + '/',
 };
 
@@ -23,7 +25,7 @@ function encodeChapterId(href) {
 
 module.exports = {
   name: 'MangaPill',
-  version: '1.0.0',
+  version: '1.2.0',
 
   async getLatest() {
     const res = await axios.get(`${BASE_URL}/`, { headers: HEADERS, timeout: 15000 });
@@ -63,9 +65,29 @@ module.exports = {
     return comics;
   },
 
+  async getRankings(params = {}) {
+    const type = (params.type || 'hot').toLowerCase();
+    // MangaPill features Trending / Popular titles at the top of the homepage
+    const list = await this.getLatest();
+    return list.map((c, idx) => ({
+      ...c,
+      isHot: type === 'hot' || idx < 10 ? true : undefined,
+      rank: idx + 1,
+    }));
+  },
+
   async search(params) {
     const query = (params.query || '').trim();
-    if (!query) return this.getLatest();
+    const sortBy = (params.sortBy || '').toLowerCase();
+    if (!query) {
+      if (['hot', 'views', 'day', 'week', 'month'].includes(sortBy)) {
+        return this.getRankings({ type: sortBy });
+      }
+      const list = await this.getLatest();
+      if (sortBy === 'title_asc') return list.sort((a, b) => a.title.localeCompare(b.title));
+      if (sortBy === 'title_desc') return list.sort((a, b) => b.title.localeCompare(a.title));
+      return list;
+    }
 
     const url = `${BASE_URL}/search?q=${encodeURIComponent(query)}`;
     const res = await axios.get(url, { headers: HEADERS, timeout: 15000 });

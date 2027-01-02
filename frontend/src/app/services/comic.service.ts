@@ -17,6 +17,17 @@ import { getApiBaseUrl, isNativeMobile } from '../config';
 import { NativeScraperService } from './native-scraper.service';
 import { OfflineStorageService } from './offline-storage.service';
 
+export type RankingType = 'hot' | 'day' | 'week' | 'month' | 'views' | 'favorite';
+
+export interface RankingsResponse {
+  items: Comic[];
+  type: RankingType;
+  requestedSource: string;
+  actualSource: string;
+  fallbackUsed: boolean;
+  fallbackReason?: string;
+}
+
 export interface Comic {
   id: string;
   title: string;
@@ -28,6 +39,10 @@ export interface Comic {
   tags: string[];
   originalUrl?: string;
   chapters?: Chapter[];
+  views?: string;
+  latestChapter?: string;
+  isHot?: boolean;
+  rank?: number;
 }
 
 export interface Chapter {
@@ -50,6 +65,7 @@ export interface ReadingProgress {
 
 const DETAIL_CACHE_TTL_MS = 5 * 60 * 1000;
 const PAGES_CACHE_TTL_MS = 15 * 60 * 1000;
+const RANKINGS_CACHE_TTL_MS = 5 * 60 * 1000;
 
 @Injectable({
   providedIn: 'root'
@@ -74,11 +90,15 @@ export class ComicService {
   // Fast in-memory caches so ComicDetail + Viewer NEVER double-fetch the same comic/chapter
   private detailCache = new Map<string, { detail: Comic & { chapters: Chapter[] }; ts: number }>();
   private pagesCache = new Map<string, { pages: string[]; ts: number }>();
+  private rankingsCache = new Map<string, { data: RankingsResponse; ts: number }>();
   private warmedImages = new Set<string>();
 
   currentSource = signal<string>('TruyenQQ');
   totalUnreadCount = signal<number>(0);
   lastBrowseError = signal<string>('');
+  lastBrowseErrorCode = signal<string>('');
+  blockedSources = signal<string[]>([]);
+  isCloudBackend = signal<boolean>(false);
 
   constructor(
     private http: HttpClient,
@@ -94,11 +114,165 @@ export class ComicService {
     if (isNativeMobile() || !this.offlineStorage.isOnline()) {
       return of(filterExts(this.nativeScraper.getBuiltInExtensions()));
     }
+    this.fetchSourcesStatus();
     return this.http.get<any[]>(`${this.baseUrl}/api/extensions`).pipe(
       timeout(6000),
       map(filterExts),
       catchError(() => of(filterExts(this.nativeScraper.getBuiltInExtensions())))
     );
+  }
+
+  fetchSourcesStatus(): void {
+    if (isNativeMobile() || !this.offlineStorage.isOnline()) return;
+    this.http
+      .get<{ isCloudHost?: boolean; blockedSources?: string[] }>(`${this.proxyUrl}/sources-status`)
+      .pipe(timeout(4000), catchError(() => of(null)))
+      .subscribe((status) => {
+        if (!status) return;
+        this.isCloudBackend.set(Boolean(status.isCloudHost));
+        if (Array.isArray(status.blockedSources)) {
+          const merged = new Set([
+            ...this.blockedSources().map((s) => s.toLowerCase()),
+            ...status.blockedSources.map((s) => s.toLowerCase())
+          ]);
+          this.blockedSources.set(Array.from(merged));
+        }
+      });
+  }
+
+  isSourceBlocked(sourceName: string): boolean {
+    if (!sourceName || isNativeMobile()) return false;
+    return this.blockedSources().includes(sourceName.toLowerCase());
+  }
+
+  markSourceBlockedLocally(sourceName: string): void {
+    if (!sourceName) return;
+    const lower = sourceName.toLowerCase();
+    const cur = this.blockedSources();
+    if (!cur.includes(lower)) {
+      this.blockedSources.set([...cur, lower]);
+    }
+  }
+
+  clearSourceBlockedLocally(sourceName: string): void {
+    if (!sourceName) return;
+    const lower = sourceName.toLowerCase();
+    const cur = this.blockedSources();
+    if (cur.includes(lower)) {
+      this.blockedSources.set(cur.filter((s) => s !== lower));
+    }
+  }
+
+  private normalizeComicList(comics: Comic[], fallbackSource: string): Comic[] {
+    return (comics || []).map((c, idx) => {
+      const src = c.source || fallbackSource;
+      return {
+        ...c,
+        source: src,
+        id: c.id && c.id.includes('::') ? c.id : `${src}::${c.id}`,
+        coverUrl: c.coverUrl ? this.getImageProxyUrl(c.coverUrl) : '',
+        rank: c.rank ?? idx + 1
+      };
+    });
+  }
+
+  /**
+   * Fetch Hot / Featured or Time-based Rankings (Day / Week / Month / Most Viewed)
+   * with 5-minute in-memory cache and automatic fallback to TruyenQQ if a cloud source returns 403.
+   */
+  getRankings(type: RankingType = 'week', source?: string): Observable<RankingsResponse> {
+    const requested = (source || this.currentSource() || 'TruyenQQ').trim();
+    const effectiveSource = requested === 'ALL' ? 'TruyenQQ' : requested;
+    const cacheKey = `${effectiveSource.toLowerCase()}::${type}`;
+
+    const cached = this.rankingsCache.get(cacheKey);
+    if (cached && Date.now() - cached.ts < RANKINGS_CACHE_TTL_MS) {
+      return of(cached.data);
+    }
+
+    if (!this.offlineStorage.isOnline()) {
+      return of({
+        items: [],
+        type,
+        requestedSource: effectiveSource,
+        actualSource: effectiveSource,
+        fallbackUsed: false
+      });
+    }
+
+    if (isNativeMobile()) {
+      return from(this.nativeScraper.getRankings(effectiveSource, type)).pipe(
+        map((items) => {
+          const resp: RankingsResponse = {
+            items: this.normalizeComicList(items, effectiveSource),
+            type,
+            requestedSource: effectiveSource,
+            actualSource: effectiveSource,
+            fallbackUsed: false
+          };
+          this.rankingsCache.set(cacheKey, { data: resp, ts: Date.now() });
+          return resp;
+        }),
+        catchError(() =>
+          of({
+            items: [],
+            type,
+            requestedSource: effectiveSource,
+            actualSource: effectiveSource,
+            fallbackUsed: false
+          })
+        )
+      );
+    }
+
+    return this.http
+      .post<RankingsResponse>(`${this.proxyUrl}/rankings`, {
+        source: effectiveSource,
+        type,
+        allowFallback: true
+      })
+      .pipe(
+        timeout(15000),
+        map((res) => {
+          const actual = res.actualSource || effectiveSource;
+          if (res.fallbackUsed && res.fallbackReason === 'SOURCE_BLOCKED_403') {
+            this.markSourceBlockedLocally(effectiveSource);
+          } else if (!res.fallbackUsed) {
+            this.clearSourceBlockedLocally(effectiveSource);
+          }
+          const normalized: RankingsResponse = {
+            items: this.normalizeComicList(res.items || [], actual),
+            type: res.type || type,
+            requestedSource: res.requestedSource || effectiveSource,
+            actualSource: actual,
+            fallbackUsed: Boolean(res.fallbackUsed),
+            fallbackReason: res.fallbackReason
+          };
+          this.rankingsCache.set(cacheKey, { data: normalized, ts: Date.now() });
+          return normalized;
+        }),
+        catchError(() =>
+          // Graceful fallback if cloud backend hasn't deployed /rankings yet: query browse with sortBy
+          this.getComicsFromSource('TruyenQQ', '', { sortBy: type }, false).pipe(
+            map((items) => ({
+              items: items.map((c, idx) => ({ ...c, rank: idx + 1 })),
+              type,
+              requestedSource: effectiveSource,
+              actualSource: 'TruyenQQ',
+              fallbackUsed: effectiveSource.toLowerCase() !== 'truyenqq'
+            })),
+            catchError(() =>
+              of({
+                items: [],
+                type,
+                requestedSource: effectiveSource,
+                actualSource: effectiveSource,
+                fallbackUsed: false
+              })
+            )
+          )
+        )
+      );
   }
 
   loadExtension(url: string): Observable<any> {
@@ -204,6 +378,7 @@ export class ComicService {
     allSourceNames?: string[]
   ): Observable<Comic[]> {
     this.lastBrowseError.set('');
+    this.lastBrowseErrorCode.set('');
 
     if (!this.offlineStorage.isOnline()) {
       return from(this.getOfflineComicsAsList(keyword));
@@ -314,6 +489,7 @@ export class ComicService {
     return this.http.post<Comic[]>(`${this.proxyUrl}/browse`, payload).pipe(
       timeout(15000),
       tap((comics) => {
+        this.clearSourceBlockedLocally(sourceName);
         comics.forEach((c) => {
           if (!c.id.includes('::')) {
             c.id = `${c.source}::${c.id}`;
@@ -324,15 +500,21 @@ export class ComicService {
         });
       }),
       catchError((err) => {
+        const msg = err?.error?.error || '';
+        const code = err?.error?.code || '';
+        const is403 = code === 'SOURCE_BLOCKED_403' || /403/.test(msg);
+        if (is403) {
+          this.markSourceBlockedLocally(sourceName);
+        }
         if (reportError) {
-          const msg = err?.error?.error || '';
           if (!this.offlineStorage.isOnline()) {
             this.lastBrowseError.set('Bạn đang ngoại tuyến. Chỉ hiển thị truyện đã lưu trong máy.');
             return from(this.getOfflineComicsAsList(keyword));
           }
-          if (/403/.test(msg)) {
+          if (is403) {
+            this.lastBrowseErrorCode.set('SOURCE_BLOCKED_403');
             this.lastBrowseError.set(
-              `Nguồn ${sourceName} đang chặn IP máy chủ cloud (403). Hãy chọn TruyenQQ / MangaPill hoặc chạy bản local/Android.`
+              `Nguồn ${sourceName} đang bật Cloudflare chặn IP máy chủ cloud (403). Trên bản web cloud bạn hãy dùng TruyenQQ / MangaPill, hoặc chạy bản Local PC (localhost:8080) / App Android để mở toàn bộ 6 nguồn!`
             );
           } else if (sourceName === 'TruyenQQ') {
             this.lastBrowseError.set(

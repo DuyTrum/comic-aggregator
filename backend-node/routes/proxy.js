@@ -87,8 +87,45 @@ function createProxyRouter({ extensionsDir, cacheDir, cacheTtlDays }) {
   const inFlightImages = new Map(); // url -> Promise<{ status, buffer?, contentType? }>
   const inFlightApi = new Map(); // key -> Promise<any>
   const browseCache = createTtlCache(80);
+  const rankingsCache = createTtlCache(60);
   const detailCache = createTtlCache(200);
   const pagesCache = createTtlCache(300);
+  const blockedSources = new Map(); // sourceLower -> { name, blockedAt, reason }
+  const BLOCKED_TTL_MS = 10 * 60 * 1000;
+
+  function markSourceBlocked(sourceName, reason) {
+    if (!sourceName) return;
+    blockedSources.set(sourceName.toLowerCase(), {
+      name: sourceName,
+      blockedAt: Date.now(),
+      reason: reason || 'HTTP 403',
+    });
+  }
+
+  function clearSourceBlocked(sourceName) {
+    if (!sourceName) return;
+    blockedSources.delete(sourceName.toLowerCase());
+  }
+
+  function getActiveBlockedSources() {
+    const now = Date.now();
+    const list = [];
+    for (const [key, entry] of blockedSources.entries()) {
+      if (now - entry.blockedAt > BLOCKED_TTL_MS) {
+        blockedSources.delete(key);
+      } else {
+        list.push(entry.name);
+      }
+    }
+    return list;
+  }
+
+  function is403Error(err) {
+    if (!err) return false;
+    const status = err.response && err.response.status;
+    if (status === 403) return true;
+    return /\b403\b|forbidden|cloudflare/i.test(String(err.message || ''));
+  }
 
   async function coalesceApi(key, cache, ttl, fn) {
     const cached = cache.get(key);
@@ -227,6 +264,82 @@ function createProxyRouter({ extensionsDir, cacheDir, cacheTtlDays }) {
     }
   });
 
+  router.get('/sources-status', (_req, res) => {
+    const isCloudHost = Boolean(
+      process.env.RENDER || process.env.VERCEL || process.env.RAILWAY_ENVIRONMENT
+    );
+    return res.json({
+      isCloudHost,
+      blockedSources: getActiveBlockedSources(),
+      recommendedCloudSources: ['TruyenQQ', 'MangaPill'],
+    });
+  });
+
+  router.post('/rankings', async (req, res) => {
+    const body = req.body || {};
+    const requestedSource = (body.source || '').trim() || 'TruyenQQ';
+    const rawType = String(body.type || 'week').toLowerCase().trim();
+    const validTypes = new Set(['hot', 'day', 'week', 'month', 'views', 'favorite']);
+    const type = validTypes.has(rawType) ? rawType : 'week';
+    const allowFallback = body.allowFallback !== false;
+
+    const runRankForSource = async (src) => {
+      const cacheKey = `rankings:${src.toLowerCase()}:${type}`;
+      return coalesceApi(cacheKey, rankingsCache, 5 * 60 * 1000, async () => {
+        try {
+          const list = await runExtension(extensionsDir, src, 'getRankings', { type });
+          clearSourceBlocked(src);
+          return Array.isArray(list) ? list : [];
+        } catch (err) {
+          if (/not implemented/i.test(String(err.message || ''))) {
+            const latest = await runExtension(extensionsDir, src, 'getLatest', {});
+            clearSourceBlocked(src);
+            return (latest || []).map((c, idx) => ({ ...c, rank: idx + 1 }));
+          }
+          throw err;
+        }
+      });
+    };
+
+    try {
+      const items = await runRankForSource(requestedSource);
+      return res.json({
+        items,
+        type,
+        requestedSource,
+        actualSource: requestedSource,
+        fallbackUsed: false,
+      });
+    } catch (err) {
+      const blocked403 = is403Error(err);
+      if (blocked403) markSourceBlocked(requestedSource, err.message);
+      console.error(`[Proxy/Rankings] (${requestedSource}/${type}):`, err.message);
+
+      if (allowFallback && requestedSource.toLowerCase() !== 'truyenqq') {
+        try {
+          const fallbackItems = await runRankForSource('TruyenQQ');
+          return res.json({
+            items: fallbackItems,
+            type,
+            requestedSource,
+            actualSource: 'TruyenQQ',
+            fallbackUsed: true,
+            fallbackReason: blocked403 ? 'SOURCE_BLOCKED_403' : 'SOURCE_ERROR',
+          });
+        } catch (fallbackErr) {
+          console.error('[Proxy/Rankings] Fallback TruyenQQ failed:', fallbackErr.message);
+        }
+      }
+
+      return res.status(500).json({
+        error: 'Failed to load rankings: ' + err.message,
+        code: blocked403 ? 'SOURCE_BLOCKED_403' : 'RANKINGS_ERROR',
+        blockedSource: blocked403 ? requestedSource : undefined,
+        fallbackSources: ['TruyenQQ', 'MangaPill'],
+      });
+    }
+  });
+
   router.post('/browse', async (req, res) => {
     const body = req.body || {};
     const source = (body.source || '').trim() || 'TruyenQQ';
@@ -248,10 +361,18 @@ function createProxyRouter({ extensionsDir, cacheDir, cacheTtlDays }) {
       const result = await coalesceApi(cacheKey, browseCache, 2 * 60 * 1000, () =>
         runExtension(extensionsDir, source, method, method === 'search' ? params : {})
       );
+      clearSourceBlocked(source);
       return res.json(result);
     } catch (err) {
+      const blocked403 = is403Error(err);
+      if (blocked403) markSourceBlocked(source, err.message);
       console.error(`[Proxy/Browse] (${source}):`, err.message);
-      return res.status(500).json({ error: 'Failed to browse: ' + err.message });
+      return res.status(500).json({
+        error: 'Failed to browse: ' + err.message,
+        code: blocked403 ? 'SOURCE_BLOCKED_403' : 'BROWSE_ERROR',
+        blockedSource: blocked403 ? source : undefined,
+        fallbackSources: ['TruyenQQ', 'MangaPill'],
+      });
     }
   });
 

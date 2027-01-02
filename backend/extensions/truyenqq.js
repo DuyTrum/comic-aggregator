@@ -6,7 +6,9 @@ const cheerio = require('cheerio');
 const BASE_URL = 'https://truyenqqko.com';
 
 const HEADERS = {
-    'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
+    'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36',
+    'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,image/webp,*/*;q=0.8',
+    'Accept-Language': 'vi-VN,vi;q=0.9,en-US;q=0.8,en;q=0.7',
     'Referer': BASE_URL + '/'
 };
 
@@ -17,50 +19,119 @@ function extractComicSlug(href) {
     return match ? match[1] : '';
 }
 
+function formatViewCount(raw) {
+    if (!raw) return '';
+    const cleaned = String(raw).trim();
+    if (/[KMB]$/i.test(cleaned)) return cleaned.toUpperCase();
+    const num = parseInt(cleaned.replace(/[^\d]/g, ''), 10);
+    if (!num || isNaN(num)) return '';
+    if (num >= 1_000_000) return (num / 1_000_000).toFixed(1).replace(/\.0$/, '') + 'M';
+    if (num >= 1_000) return (num / 1_000).toFixed(1).replace(/\.0$/, '') + 'K';
+    return String(num);
+}
+
+function parseGridItems($, selector, withRank = false) {
+    const comics = [];
+    const seen = new Set();
+
+    $(selector).each((i, el) => {
+        const $el = $(el);
+        const titleEl = $el.find('.book_name a').first();
+        const title = titleEl.text().trim();
+        const href = titleEl.attr('href') || $el.find('.book_avatar a').attr('href') || '';
+        const slug = extractComicSlug(href);
+        const coverImg = $el.find('.book_avatar img').first();
+        const coverUrl = coverImg.attr('src') || coverImg.attr('data-original') || coverImg.attr('data-src') || '';
+        const latestChapter = $el.find('.last_chapter a').first().text().trim();
+        const isHot = $el.find('.type-label.hot, .hot').length > 0;
+
+        const moreText = $el.find('.more-info').text() || '';
+        const viewsMatch = moreText.match(/Lượt xem:\s*([\d,.\sKMB]+)/i);
+        const views = viewsMatch ? formatViewCount(viewsMatch[1]) : '';
+        const statusMatch = moreText.match(/Tình trạng:\s*([^\n]+)/i);
+        const statusRaw = statusMatch ? statusMatch[1].trim() : '';
+        const status = statusRaw.includes('Hoàn Thành') || statusRaw.includes('Hoàn thành')
+            ? 'Đã hoàn thành'
+            : 'Đang cập nhật';
+
+        if (title && slug && !seen.has(slug)) {
+            seen.add(slug);
+            comics.push({
+                id: slug,
+                title: title,
+                source: "TruyenQQ",
+                coverUrl: coverUrl,
+                description: '',
+                author: 'TruyenQQ',
+                status: status,
+                tags: [],
+                views: views || undefined,
+                latestChapter: latestChapter || undefined,
+                isHot: isHot || undefined,
+                rank: withRank ? comics.length + 1 : undefined
+            });
+        }
+    });
+
+    return comics;
+}
+
 module.exports = {
     name: "TruyenQQ",
-    version: "1.1.0",
+    version: "1.2.0",
 
     async getLatest() {
         try {
             const url = BASE_URL + '/truyen-moi-cap-nhat/trang-1.html';
             const response = await axios.get(url, { headers: HEADERS, timeout: 15000 });
             const $ = cheerio.load(response.data);
-
-            const comics = [];
-            $('ul.list_grid li').each((i, el) => {
-                const $el = $(el);
-                const titleEl = $el.find('.book_name a').first();
-                const title = titleEl.text().trim();
-                const href = titleEl.attr('href') || $el.find('.book_avatar a').attr('href') || '';
-                const slug = extractComicSlug(href);
-                const coverImg = $el.find('.book_avatar img').first();
-                const coverUrl = coverImg.attr('src') || coverImg.attr('data-original') || '';
-
-                if (title && slug) {
-                    comics.push({
-                        id: slug,
-                        title: title,
-                        source: "TruyenQQ",
-                        coverUrl: coverUrl,
-                        description: '',
-                        author: 'TruyenQQ',
-                        status: 'Đang cập nhật',
-                        tags: []
-                    });
-                }
-            });
-
-            return comics;
+            return parseGridItems($, 'ul.list_grid li', false);
         } catch (error) {
             throw new Error("Failed to fetch latest from TruyenQQ: " + error.message);
         }
     },
 
+    async getRankings(params = {}) {
+        const type = (params.type || 'week').toLowerCase();
+        try {
+            if (type === 'hot') {
+                // Fetch homepage featured/recommended ("Truyện hay được đọc nhiều") + fallback to /truyen-yeu-thich.html
+                const response = await axios.get(BASE_URL + '/', { headers: HEADERS, timeout: 15000 });
+                const $ = cheerio.load(response.data);
+                let comics = parseGridItems($, '#div_suggest li', true);
+                if (comics.length === 0) {
+                    const favRes = await axios.get(BASE_URL + '/truyen-yeu-thich.html', { headers: HEADERS, timeout: 15000 });
+                    comics = parseGridItems(cheerio.load(favRes.data), 'ul.list_grid li', true);
+                }
+                return comics.map((c, idx) => ({ ...c, isHot: true, rank: idx + 1 }));
+            }
+
+            let path = '/top-tuan.html';
+            if (type === 'day') path = '/top-ngay.html';
+            else if (type === 'week') path = '/top-tuan.html';
+            else if (type === 'month') path = '/top-thang.html';
+            else if (type === 'views') path = '/tim-kiem-nang-cao.html?sort=4';
+            else if (type === 'favorite') path = '/truyen-yeu-thich.html';
+
+            const response = await axios.get(BASE_URL + path, { headers: HEADERS, timeout: 15000 });
+            const $ = cheerio.load(response.data);
+            return parseGridItems($, 'ul.list_grid li', true);
+        } catch (error) {
+            throw new Error("Failed to fetch rankings (" + type + ") from TruyenQQ: " + error.message);
+        }
+    },
+
     async search(params) {
         const query = (params.query || '').trim();
+        const sortBy = (params.sortBy || '').toLowerCase();
         if (!query) {
-            return this.getLatest();
+            if (sortBy === 'hot' || sortBy === 'views' || sortBy === 'week' || sortBy === 'month' || sortBy === 'day') {
+                return this.getRankings({ type: sortBy });
+            }
+            const list = await this.getLatest();
+            if (sortBy === 'title_asc') return list.sort((a, b) => a.title.localeCompare(b.title));
+            if (sortBy === 'title_desc') return list.sort((a, b) => b.title.localeCompare(a.title));
+            return list;
         }
 
         try {
@@ -102,6 +173,8 @@ module.exports = {
                 }
             });
 
+            if (sortBy === 'title_asc') comics.sort((a, b) => a.title.localeCompare(b.title));
+            if (sortBy === 'title_desc') comics.sort((a, b) => b.title.localeCompare(a.title));
             return comics;
         } catch (error) {
             throw new Error("Failed to search TruyenQQ: " + error.message);

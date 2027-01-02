@@ -1,12 +1,13 @@
-import { Component, OnInit, computed } from '@angular/core';
+import { Component, OnInit, ViewChild, ElementRef, computed } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { RouterLink } from '@angular/router';
-import { ComicService, Comic } from '../../services/comic.service';
+import { ComicService, Comic, RankingType } from '../../services/comic.service';
 import { AuthService } from '../../services/auth.service';
 import { HistoryService } from '../../services/history.service';
 import { OfflineStorageService } from '../../services/offline-storage.service';
 import { SmartImgDirective } from '../../directives/smart-img.directive';
+import { setCustomApiUrl, getApiBaseUrl, isNativeMobile } from '../../config';
 
 @Component({
   selector: 'app-dashboard',
@@ -16,9 +17,28 @@ import { SmartImgDirective } from '../../directives/smart-img.directive';
   styleUrls: ['./dashboard.component.css']
 })
 export class DashboardComponent implements OnInit {
+  @ViewChild('hotShelf') hotShelfRef?: ElementRef<HTMLDivElement>;
+
   comics: Comic[] = [];
   searchQuery = '';
   isLoading = false;
+
+  // Featured / Hot Comics Shelf
+  hotComics: Comic[] = [];
+  hotSourceLabel = 'TruyenQQ';
+  isLoadingHot = false;
+
+  // Compact Rankings Widget (Week / Month / Day / Most Viewed)
+  activeRankTab: RankingType = 'week';
+  rankingTabs: { key: RankingType; label: string }[] = [
+    { key: 'week', label: 'Top Tuần' },
+    { key: 'month', label: 'Top Tháng' },
+    { key: 'day', label: 'Top Ngày' },
+    { key: 'views', label: 'Nhiều lượt xem' }
+  ];
+  rankedComics: Comic[] = [];
+  rankingSourceLabel = 'TruyenQQ';
+  isLoadingRankings = false;
 
   // Extension management properties
   extensions: any[] = [];
@@ -38,6 +58,10 @@ export class DashboardComponent implements OnInit {
   // Top 3 recent reads for instant "Tiếp tục đọc" strip (zero extra network requests!)
   recentReads = computed(() => this.historyService.history().slice(0, 3));
 
+  get isUsingCloudApi(): boolean {
+    return !isNativeMobile() && !getApiBaseUrl().includes('localhost') && !getApiBaseUrl().includes('127.0.0.1');
+  }
+
   constructor(
     public comicService: ComicService,
     public authService: AuthService,
@@ -49,6 +73,8 @@ export class DashboardComponent implements OnInit {
     this.selectedSource = this.comicService.currentSource();
     this.fetchExtensions();
     this.fetchComics();
+    this.fetchHotComics();
+    this.fetchRankings(this.activeRankTab);
   }
 
   fetchExtensions() {
@@ -89,6 +115,49 @@ export class DashboardComponent implements OnInit {
     });
   }
 
+  fetchHotComics() {
+    if (!this.offlineStorage.isOnline()) {
+      this.hotComics = [];
+      return;
+    }
+    this.isLoadingHot = true;
+    this.comicService.getRankings('hot', this.selectedSource).subscribe({
+      next: (res) => {
+        this.hotComics = (res.items || []).slice(0, 14);
+        this.hotSourceLabel = res.actualSource || 'TruyenQQ';
+        this.isLoadingHot = false;
+      },
+      error: () => {
+        this.isLoadingHot = false;
+      }
+    });
+  }
+
+  fetchRankings(tab: RankingType) {
+    this.activeRankTab = tab;
+    if (!this.offlineStorage.isOnline()) {
+      this.rankedComics = [];
+      return;
+    }
+    this.isLoadingRankings = true;
+    this.comicService.getRankings(tab, this.selectedSource).subscribe({
+      next: (res) => {
+        this.rankedComics = (res.items || []).slice(0, 10);
+        this.rankingSourceLabel = res.actualSource || 'TruyenQQ';
+        this.isLoadingRankings = false;
+      },
+      error: () => {
+        this.isLoadingRankings = false;
+      }
+    });
+  }
+
+  scrollHotShelf(direction: number) {
+    const el = this.hotShelfRef?.nativeElement;
+    if (!el) return;
+    el.scrollBy({ left: direction * 540, behavior: 'smooth' });
+  }
+
   onSearch() {
     this.fetchComics();
   }
@@ -105,6 +174,29 @@ export class DashboardComponent implements OnInit {
     this.selectedGenres = [];
     this.selectedSort = 'latest';
     this.fetchComics();
+    this.fetchHotComics();
+    this.fetchRankings(this.activeRankTab);
+  }
+
+  switchToSource(sourceName: string) {
+    this.selectedSource = sourceName;
+    this.onSourceChangeNgModel();
+  }
+
+  useLocalBackend() {
+    setCustomApiUrl('http://localhost:8080');
+    window.location.reload();
+  }
+
+  getSectionTitle(): string {
+    if (!this.offlineStorage.isOnline()) return 'Truyện đã lưu ngoại tuyến';
+    const srcLabel = this.selectedSource === 'ALL' ? 'tất cả nguồn' : this.selectedSource;
+    if (this.searchQuery.trim()) return `Kết quả tìm "${this.searchQuery.trim()}" trên ${srcLabel}`;
+    if (this.selectedSort === 'hot') return `Truyện Hot trên ${srcLabel}`;
+    if (this.selectedSort === 'views') return `Nhiều lượt xem nhất trên ${srcLabel}`;
+    if (this.selectedSort === 'week') return `Top Tuần trên ${srcLabel}`;
+    if (this.selectedSort === 'month') return `Top Tháng trên ${srcLabel}`;
+    return `Mới cập nhật trên ${srcLabel}`;
   }
 
   toggleFilterPanel() {

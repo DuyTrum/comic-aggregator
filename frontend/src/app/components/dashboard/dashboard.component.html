@@ -28,8 +28,11 @@
         type="button"
         (click)="selectSourceChip(ext.name)"
         class="source-chip"
-        [class.active]="selectedSource === ext.name">
-        {{ ext.name }}
+        [class.active]="selectedSource === ext.name"
+        [class.blocked-chip]="comicService.isSourceBlocked(ext.name)"
+        [title]="comicService.isSourceBlocked(ext.name) ? ext.name + ' đang bị chặn IP cloud (403) — dùng bản Local/Android để mở' : ext.name">
+        <span>{{ ext.name }}</span>
+        <span *ngIf="comicService.isSourceBlocked(ext.name)" class="material-symbols-outlined chip-blocked-icon">cloud_off</span>
       </button>
       <button
         type="button"
@@ -103,6 +106,10 @@
         <label class="control-label">Sắp xếp:</label>
         <select [(ngModel)]="selectedSort" (change)="fetchComics()" class="select-field">
           <option value="latest">Mới cập nhật</option>
+          <option value="hot">Truyện Hot / Đề cử</option>
+          <option value="views">Nhiều lượt xem nhất</option>
+          <option value="week">Top Tuần</option>
+          <option value="month">Top Tháng</option>
           <option value="title_asc">Tên truyện: A-Z</option>
           <option value="title_desc">Tên truyện: Z-A</option>
         </select>
@@ -146,11 +153,123 @@
     </div>
   </section>
 
+  <!-- Featured / Hot Comics Carousel (Truyện Đề Cử · Hot) -->
+  <section *ngIf="offlineStorage.isOnline() && !searchQuery.trim() && (isLoadingHot || hotComics.length > 0)" class="hot-section">
+    <div class="section-header-row">
+      <div class="section-title-with-badge">
+        <span class="material-symbols-outlined section-title-icon hot-icon">local_fire_department</span>
+        <h2 class="section-heading">Truyện Đề Cử · Hot</h2>
+        <span class="source-pill-subtle">{{ hotSourceLabel }}</span>
+      </div>
+      <div class="hot-header-actions">
+        <div class="shelf-arrows hide-mobile">
+          <button type="button" (click)="scrollHotShelf(-1)" class="shelf-arrow-btn" title="Cuộn trái">
+            <span class="material-symbols-outlined">chevron_left</span>
+          </button>
+          <button type="button" (click)="scrollHotShelf(1)" class="shelf-arrow-btn" title="Cuộn phải">
+            <span class="material-symbols-outlined">chevron_right</span>
+          </button>
+        </div>
+        <a routerLink="/rankings" [queryParams]="{ tab: 'hot' }" class="section-link">Xem tất cả →</a>
+      </div>
+    </div>
+
+    <div *ngIf="isLoadingHot && hotComics.length === 0" class="hot-skeleton-row">
+      <div *ngFor="let _ of [1,2,3,4,5,6]" class="hot-skeleton-card"></div>
+    </div>
+
+    <div *ngIf="hotComics.length > 0" #hotShelf class="hot-shelf">
+      <a
+        *ngFor="let comic of hotComics; let i = index; trackBy: trackByComic"
+        class="hot-card"
+        [routerLink]="['/comic', comic.id]">
+        <div class="hot-cover-wrapper">
+          <img
+            [appSmartImg]="comic.coverUrl"
+            [imgPriority]="i < 5 ? 'high' : 'auto'"
+            [alt]="comic.title"
+            class="comic-cover">
+          <span class="hot-badge">
+            <span class="material-symbols-outlined hot-badge-icon">local_fire_department</span>
+            HOT
+          </span>
+          <div *ngIf="comic.latestChapter || comic.views" class="hot-cover-overlay">
+            <span *ngIf="comic.latestChapter" class="overlay-chap">{{ comic.latestChapter }}</span>
+            <span *ngIf="comic.views" class="overlay-views">
+              <span class="material-symbols-outlined overlay-eye">visibility</span>
+              {{ comic.views }}
+            </span>
+          </div>
+        </div>
+        <h3 class="hot-title" [title]="comic.title">{{ comic.title }}</h3>
+      </a>
+    </div>
+  </section>
+
+  <!-- Rankings Spotlight (Bảng Xếp Hạng: Tuần / Tháng / Ngày / Nhiều lượt xem) -->
+  <section *ngIf="offlineStorage.isOnline() && !searchQuery.trim()" class="rankings-spotlight card-glass">
+    <div class="rankings-spotlight-header">
+      <div class="section-title-with-badge">
+        <span class="material-symbols-outlined section-title-icon trophy-icon">emoji_events</span>
+        <h2 class="section-heading">Bảng Xếp Hạng</h2>
+        <span class="source-pill-subtle">{{ rankingSourceLabel }}</span>
+      </div>
+
+      <div class="rankings-tabs-wrap">
+        <div class="rank-tabs">
+          <button
+            *ngFor="let tab of rankingTabs"
+            type="button"
+            (click)="fetchRankings(tab.key)"
+            class="rank-tab-btn"
+            [class.active]="activeRankTab === tab.key">
+            {{ tab.label }}
+          </button>
+        </div>
+        <a routerLink="/rankings" [queryParams]="{ tab: activeRankTab }" class="section-link rank-full-link">
+          Xem full BXH →
+        </a>
+      </div>
+    </div>
+
+    <div *ngIf="isLoadingRankings && rankedComics.length === 0" class="rank-loader-inline">
+      <div class="spinner spinner-sm"></div>
+      <span>Đang tải bảng xếp hạng...</span>
+    </div>
+
+    <div *ngIf="rankedComics.length > 0" class="rank-grid" [class.rank-refreshing]="isLoadingRankings">
+      <a
+        *ngFor="let comic of rankedComics; let idx = index; trackBy: trackByComic"
+        [routerLink]="['/comic', comic.id]"
+        class="rank-row">
+        <span
+          class="rank-number"
+          [class.rank-1]="idx === 0"
+          [class.rank-2]="idx === 1"
+          [class.rank-3]="idx === 2">
+          {{ idx + 1 < 10 ? '0' + (idx + 1) : (idx + 1) }}
+        </span>
+        <img [appSmartImg]="comic.coverUrl" [alt]="comic.title" class="rank-thumb" />
+        <div class="rank-meta">
+          <strong class="rank-title" [title]="comic.title">{{ comic.title }}</strong>
+          <div class="rank-sub-row">
+            <span *ngIf="comic.latestChapter" class="rank-chap">{{ comic.latestChapter }}</span>
+            <span *ngIf="comic.views" class="rank-views">
+              <span class="material-symbols-outlined rank-eye">visibility</span>
+              {{ comic.views }}
+            </span>
+            <span *ngIf="!comic.latestChapter && !comic.views" class="rank-chap">{{ comic.source }}</span>
+          </div>
+        </div>
+      </a>
+    </div>
+  </section>
+
   <!-- Main Editorial Poster Grid -->
   <section class="comics-section">
     <div class="section-header-row">
       <h2 class="section-heading">
-        {{ offlineStorage.isOnline() ? (selectedSource === 'ALL' ? 'Mới cập nhật từ tất cả nguồn' : 'Mới cập nhật trên ' + selectedSource) : 'Truyện đã lưu ngoại tuyến' }}
+        {{ getSectionTitle() }}
       </h2>
       <span *ngIf="!isLoading && comics.length > 0" class="section-count">{{ comics.length }} bộ truyện</span>
     </div>
@@ -160,9 +279,17 @@
         <span class="material-symbols-outlined" style="color: var(--warning);">warning</span>
         <span>{{ comicService.lastBrowseError() }}</span>
       </div>
-      <button *ngIf="selectedSource !== 'TruyenQQ' && offlineStorage.isOnline()" (click)="switchToTruyenQQ()" class="btn-primary btn-switch-src">
-        Chuyển sang TruyenQQ
-      </button>
+      <div class="source-error-actions">
+        <button *ngIf="selectedSource !== 'TruyenQQ' && offlineStorage.isOnline()" (click)="switchToSource('TruyenQQ')" class="btn-primary btn-switch-src">
+          Dùng TruyenQQ
+        </button>
+        <button *ngIf="selectedSource !== 'MangaPill' && offlineStorage.isOnline()" (click)="switchToSource('MangaPill')" class="btn-secondary btn-switch-src">
+          Dùng MangaPill
+        </button>
+        <button *ngIf="isUsingCloudApi && comicService.lastBrowseErrorCode() === 'SOURCE_BLOCKED_403'" (click)="useLocalBackend()" class="btn-secondary btn-switch-src" title="Chuyển sang backend chạy trên máy bạn (cổng 8080) để không bị chặn IP cloud">
+          Kết nối Local (8080)
+        </button>
+      </div>
     </div>
 
     <div *ngIf="isLoading" class="loader-container">
@@ -186,11 +313,16 @@
             [alt]="comic.title"
             class="comic-cover">
           <span class="source-badge">{{ comic.source }}</span>
+          <span *ngIf="comic.isHot" class="card-hot-tag">HOT</span>
+          <span *ngIf="comic.views" class="card-views-badge">
+            <span class="material-symbols-outlined card-views-eye">visibility</span>
+            {{ comic.views }}
+          </span>
         </div>
         <div class="comic-info">
           <h3 class="comic-title" [title]="comic.title">{{ comic.title }}</h3>
           <span class="comic-sub" [class.completed]="comic.status === 'Đã hoàn thành'">
-            {{ comic.status || comic.author }}
+            {{ comic.latestChapter || comic.status || comic.author }}
           </span>
         </div>
       </a>

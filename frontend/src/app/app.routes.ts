@@ -13,6 +13,7 @@ import { AdminComponent } from './components/admin/admin.component';
 import { DownloadsComponent } from './components/downloads/downloads.component';
 import { AnalyticsComponent } from './components/analytics/analytics.component';
 import { AiAssistantComponent } from './components/ai-assistant/ai-assistant.component';
+import { RankingsComponent } from './components/rankings/rankings.component';
 
 const adminGuard = () => {
   const authService = inject(AuthService);
@@ -26,6 +27,7 @@ const adminGuard = () => {
 
 export const routes: Routes = [
   { path: '', component: DashboardComponent },
+  { path: 'rankings', component: RankingsComponent },
   { path: 'comic/:id', component: ComicDetailComponent },
   { path: 'read/:comicId/:chapterId', component: ViewerComponent },
   { path: 'login', component: LoginComponent },

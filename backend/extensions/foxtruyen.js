@@ -8,6 +8,8 @@ const BASE_URL = 'https://truyenggvn.com';
 const HEADERS = {
   'User-Agent':
     'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36',
+  Accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,image/webp,*/*;q=0.8',
+  'Accept-Language': 'vi-VN,vi;q=0.9,en-US;q=0.8,en;q=0.7',
   Referer: BASE_URL + '/',
 };
 
@@ -17,47 +19,102 @@ function extractSlug(href) {
   return match ? match[1].replace(/\.html$/i, '') : '';
 }
 
+function formatViewCount(raw) {
+  if (!raw) return '';
+  const cleaned = String(raw).trim();
+  if (/[KMB]$/i.test(cleaned)) return cleaned.toUpperCase();
+  const num = parseInt(cleaned.replace(/[^\d]/g, ''), 10);
+  if (!num || isNaN(num)) return '';
+  if (num >= 1_000_000) return (num / 1_000_000).toFixed(1).replace(/\.0$/, '') + 'M';
+  if (num >= 1_000) return (num / 1_000).toFixed(1).replace(/\.0$/, '') + 'K';
+  return String(num);
+}
+
+function parseFoxList($, selector, withRank = false) {
+  const comics = [];
+  const seen = new Set();
+
+  $(selector).each((_, el) => {
+    const $el = $(el);
+    const titleEl = $el.find('.book_name a, a.book_name').first();
+    const title = titleEl.text().trim();
+    const href = titleEl.attr('href') || $el.find('.book_avatar a').attr('href') || '';
+    const slug = extractSlug(href);
+    const img = $el.find('.book_avatar img, .image-cover img').first();
+    const coverUrl =
+      img.attr('src') || img.attr('data-src') || img.attr('data-original') || '';
+    const latestChapter = $el.find('.last_chapter a').first().text().trim();
+    const isHot = $el.find('.type-label.hot, .hot').length > 0;
+    const moreText = $el.find('.more-info').text() || '';
+    const vm = moreText.match(/Lượt xem:\s*([\d,.\sKMB]+)/i);
+    const views = vm ? formatViewCount(vm[1]) : '';
+
+    if (title && slug && !seen.has(slug)) {
+      seen.add(slug);
+      comics.push({
+        id: slug,
+        title,
+        source: 'FoxTruyen',
+        coverUrl,
+        description: '',
+        author: 'FoxTruyen',
+        status: 'Đang cập nhật',
+        tags: [],
+        views: views || undefined,
+        latestChapter: latestChapter || undefined,
+        isHot: isHot || undefined,
+        rank: withRank ? comics.length + 1 : undefined,
+      });
+    }
+  });
+
+  return comics;
+}
+
 module.exports = {
   name: 'FoxTruyen',
-  version: '1.1.0',
+  version: '1.2.0',
 
   async getLatest() {
     const res = await axios.get(`${BASE_URL}/`, { headers: HEADERS, timeout: 15000 });
-    const $ = cheerio.load(res.data);
-    const comics = [];
-    const seen = new Set();
+    return parseFoxList(cheerio.load(res.data), 'ul.list_grid li, .comic-item', false);
+  },
 
-    $('ul.list_grid li, .comic-item').each((_, el) => {
-      const $el = $(el);
-      const titleEl = $el.find('.book_name a, a.book_name').first();
-      const title = titleEl.text().trim();
-      const href = titleEl.attr('href') || $el.find('.book_avatar a').attr('href') || '';
-      const slug = extractSlug(href);
-      const img = $el.find('.book_avatar img, .image-cover img').first();
-      const coverUrl =
-        img.attr('src') || img.attr('data-src') || img.attr('data-original') || '';
-
-      if (title && slug && !seen.has(slug)) {
-        seen.add(slug);
-        comics.push({
-          id: slug,
-          title,
-          source: 'FoxTruyen',
-          coverUrl,
-          description: '',
-          author: 'FoxTruyen',
-          status: 'Đang cập nhật',
-          tags: [],
-        });
+  async getRankings(params = {}) {
+    const type = (params.type || 'week').toLowerCase();
+    if (type === 'hot') {
+      const res = await axios.get(`${BASE_URL}/`, { headers: HEADERS, timeout: 15000 });
+      const $ = cheerio.load(res.data);
+      let comics = parseFoxList($, '#div_suggest li', true);
+      if (comics.length === 0) {
+        const fav = await axios.get(`${BASE_URL}/truyen-yeu-thich.html`, { headers: HEADERS, timeout: 15000 });
+        comics = parseFoxList(cheerio.load(fav.data), 'ul.list_grid li, .comic-item', true);
       }
-    });
+      return comics.map((c, idx) => ({ ...c, isHot: true, rank: idx + 1 }));
+    }
 
-    return comics;
+    let path = '/top-tuan.html';
+    if (type === 'day') path = '/top-ngay.html';
+    else if (type === 'week') path = '/top-tuan.html';
+    else if (type === 'month') path = '/top-thang.html';
+    else if (type === 'views' || type === 'favorite') path = '/truyen-yeu-thich.html';
+
+    const res = await axios.get(`${BASE_URL}${path}`, { headers: HEADERS, timeout: 15000 });
+    return parseFoxList(cheerio.load(res.data), 'ul.list_grid li, .comic-item', true);
   },
 
   async search(params) {
     const query = (params.query || '').trim();
-    if (!query) return this.getLatest();
+    const sortBy = (params.sortBy || '').toLowerCase();
+    if (!query) {
+      if (['hot', 'views', 'day', 'week', 'month'].includes(sortBy)) {
+        return this.getRankings({ type: sortBy });
+      }
+      const list = await this.getLatest();
+      if (sortBy === 'title_asc') return list.sort((a, b) => a.title.localeCompare(b.title));
+      if (sortBy === 'title_desc') return list.sort((a, b) => b.title.localeCompare(a.title));
+      return list;
+    }
 
     const res = await axios.post(
       `${BASE_URL}/frontend/search/search`,
