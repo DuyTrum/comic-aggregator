@@ -34,8 +34,8 @@ del /q "desktop\comic-aggregator\resources\styles-*.css" 2>nul
 del /q "desktop\comic-aggregator\resources\chunk-*.js" 2>nul
 xcopy /y /e /q "frontend\dist\frontend\browser\*" "desktop\comic-aggregator\resources\"
 
-:: 4. Copy crisp dinosaur logo as Neutralino appIcon
-copy /y "frontend\public\dinosaur_logo.png" "desktop\comic-aggregator\resources\icons\appIcon.png" >nul
+:: 4. Copy crisp app logo as Neutralino appIcon
+copy /y "frontend\public\logo.png" "desktop\comic-aggregator\resources\icons\appIcon.png" >nul
 
 :: 5. Stop any old desktop instance
 taskkill /f /im comic-aggregator-win_x64.exe /t 2>nul

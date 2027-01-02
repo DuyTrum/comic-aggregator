@@ -146,31 +146,33 @@
   font-size: 0.975rem;
 }
 
-/* Chapters List */
+/* Chapters List — Clean 2-column grid on desktop for minimal scrolling */
 .chapters-list {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
 }
 
 .chapter-row {
   display: flex;
   justify-content: space-between;
   align-items: center;
-  padding: 16px 20px;
+  padding: 12px 15px;
   border: 1px solid var(--border);
   border-radius: var(--radius-md);
   color: var(--text-primary);
   text-decoration: none;
   font-weight: 500;
+  font-size: 0.9rem;
   transition: var(--transition);
-  background-color: var(--bg-primary);
+  background-color: var(--bg-secondary);
+  content-visibility: auto;
+  contain-intrinsic-size: 360px 48px;
 }
 
 .chapter-row:hover {
   background-color: var(--bg-tertiary);
   border-color: var(--accent);
-  transform: translateX(4px);
 }
 
 .chapter-row.last-read {
@@ -492,6 +494,11 @@
   .comic-description {
     font-size: 0.9rem;
     line-height: 1.65;
+  }
+
+  .chapters-list {
+    grid-template-columns: 1fr;
+    gap: 8px;
   }
 
   .chapter-row {

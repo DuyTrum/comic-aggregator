@@ -1,142 +1,163 @@
 <div class="dashboard-container">
-  <!-- Hero Section -->
-  <section class="hero-section">
-    <div class="hero-content">
-      <h1 class="hero-title">Đọc Truyện Tranh Đa Nguồn Không Giới Hạn</h1>
-      <p class="hero-subtitle">Kết hợp tất cả các nguồn truyện yêu thích của bạn về một nơi duy nhất. Nhanh hơn, mượt mà hơn và hoàn toàn đồng bộ.</p>
+  <!-- Compact Editorial Toolbar (puts comics immediately above the fold) -->
+  <section class="editorial-toolbar">
+    <div class="toolbar-title-group">
+      <h1 class="toolbar-title">Khám phá truyện tranh</h1>
+      <p class="toolbar-subtitle">Đa nguồn siêu nhẹ · Không quảng cáo · Lưu đọc offline tức thì</p>
     </div>
+
+    <form (ngSubmit)="onSearch()" class="integrated-search">
+      <span class="material-symbols-outlined search-leading-icon">search</span>
+      <input
+        type="text"
+        [(ngModel)]="searchQuery"
+        name="search"
+        class="integrated-search-input"
+        [placeholder]="selectedSource === 'ALL' ? 'Tìm kiếm trên tất cả nguồn...' : 'Tìm kiếm truyện trong ' + selectedSource + '...'">
+      <button type="submit" class="btn-primary search-submit-btn">
+        <span>Tìm kiếm</span>
+      </button>
+    </form>
   </section>
 
-  <!-- Extension & Search Bar Section -->
-  <div class="dashboard-controls card-glass">
-    <div class="control-row">
-      <!-- Source Dropdown Selector -->
-      <div class="source-selector-wrapper">
-        <label for="sourceSelect" class="control-label">Nguồn truyện:</label>
-        <select id="sourceSelect" [(ngModel)]="selectedSource" (ngModelChange)="onSourceChangeNgModel()" class="select-field">
-          <option value="ALL">Tất cả các nguồn ({{ extensions.length }} nguồn)</option>
-          <option *ngFor="let ext of extensions" [value]="ext.name">
-            {{ ext.name }} (v{{ ext.version || '1.0.0' }})
-          </option>
+  <!-- 1-Click Quick Source Chips + Filter / Extension Triggers -->
+  <div class="source-chips-bar">
+    <div class="source-chips-scroll">
+      <button
+        *ngFor="let ext of extensions"
+        type="button"
+        (click)="selectSourceChip(ext.name)"
+        class="source-chip"
+        [class.active]="selectedSource === ext.name">
+        {{ ext.name }}
+      </button>
+      <button
+        type="button"
+        (click)="selectSourceChip('ALL')"
+        class="source-chip"
+        [class.active]="selectedSource === 'ALL'">
+        Tất cả ({{ extensions.length }})
+      </button>
+    </div>
+
+    <div class="toolbar-secondary-actions">
+      <button (click)="toggleFilterPanel()" class="btn-secondary btn-pill-sm" [class.active-pill]="showFilterPanel">
+        <span class="material-symbols-outlined btn-icon">tune</span>
+        <span>{{ showFilterPanel ? 'Ẩn lọc' : 'Bộ lọc' }}</span>
+      </button>
+
+      <button *ngIf="authService.isAdmin()" (click)="toggleExtensionPanel()" class="btn-secondary btn-pill-sm" [class.active-pill]="showExtensionPanel">
+        <span class="material-symbols-outlined btn-icon">extension</span>
+        <span>Extension</span>
+      </button>
+    </div>
+  </div>
+
+  <!-- Collapsible Extension Management Panel (Admin) -->
+  <div *ngIf="showExtensionPanel" class="collapsible-panel card-glass">
+    <h3 class="panel-title">Quản lý Scraper Extensions</h3>
+
+    <div class="add-ext-form">
+      <input type="text" [(ngModel)]="newExtensionUrl" class="input-field ext-url-input" placeholder="Nhập link file JS extension (https://raw.githubusercontent.com/...)">
+      <button (click)="addExtension()" [disabled]="isAddingExtension || !newExtensionUrl.trim()" class="btn-primary">
+        {{ isAddingExtension ? 'Đang tải...' : 'Tải Extension' }}
+      </button>
+    </div>
+    <p *ngIf="extensionError" class="ext-error-msg">{{ extensionError }}</p>
+
+    <div class="loaded-exts-list">
+      <div class="ext-items-grid">
+        <div *ngFor="let ext of extensions" class="ext-item">
+          <div class="ext-meta">
+            <span class="ext-name">{{ ext.name }}</span>
+            <span class="ext-ver">v{{ ext.version || '1.0.0' }}</span>
+          </div>
+          <button (click)="deleteExtension(ext)" *ngIf="ext.name !== 'TruyenQQ'" class="btn-danger-sm">Xóa</button>
+          <span *ngIf="ext.name === 'TruyenQQ'" class="default-badge">Mặc định</span>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Collapsible Advanced Filter Panel -->
+  <div *ngIf="showFilterPanel" class="collapsible-panel card-glass">
+    <div class="filter-panel-top">
+      <h3 class="panel-title">Bộ lọc nâng cao</h3>
+      <button (click)="clearFilters()" class="btn-clear-inline">
+        <span class="material-symbols-outlined" style="font-size: 1rem;">restart_alt</span>
+        <span>Đặt lại</span>
+      </button>
+    </div>
+
+    <div class="filter-grid">
+      <div class="filter-group">
+        <label class="control-label">Trạng thái:</label>
+        <select [(ngModel)]="selectedStatus" (change)="fetchComics()" class="select-field">
+          <option value="">Tất cả trạng thái</option>
+          <option value="ongoing">Đang tiến hành / Đang cập nhật</option>
+          <option value="completed">Đã hoàn thành</option>
         </select>
       </div>
 
-      <div class="action-buttons-group">
-        <!-- Advanced Filters Toggle Button -->
-        <button (click)="toggleFilterPanel()" class="btn-secondary filter-toggle-btn" [class.active]="showFilterPanel">
-          <span class="material-symbols-outlined btn-icon">tune</span>
-          <span>{{ showFilterPanel ? 'Ẩn bộ lọc' : 'Bộ lọc nâng cao' }}</span>
-        </button>
-
-        <!-- Extension Panel Toggle Button (Admin only) -->
-        <button *ngIf="authService.isAdmin()" (click)="toggleExtensionPanel()" class="btn-secondary ext-manager-btn">
-          <span class="material-symbols-outlined btn-icon">extension</span>
-          <span>{{ showExtensionPanel ? 'Đóng quản lý' : 'Quản lý Extension' }}</span>
-        </button>
+      <div class="filter-group">
+        <label class="control-label">Sắp xếp:</label>
+        <select [(ngModel)]="selectedSort" (change)="fetchComics()" class="select-field">
+          <option value="latest">Mới cập nhật</option>
+          <option value="title_asc">Tên truyện: A-Z</option>
+          <option value="title_desc">Tên truyện: Z-A</option>
+        </select>
       </div>
     </div>
 
-    <!-- Collapsible Extension Management Panel -->
-    <div *ngIf="showExtensionPanel" class="extension-panel card-glass">
-      <h3 class="panel-title">Quản lý Scraper Extensions</h3>
-      
-      <!-- Load New Extension from URL Form -->
-      <div class="add-ext-form">
-        <input type="text" [(ngModel)]="newExtensionUrl" class="input-field ext-url-input" placeholder="Nhập link file JS extension (ví dụ: https://raw.githubusercontent.com/.../source.js)">
-        <button (click)="addExtension()" [disabled]="isAddingExtension || !newExtensionUrl.trim()" class="btn-primary">
-          {{ isAddingExtension ? 'Đang tải...' : 'Tải Extension' }}
-        </button>
-      </div>
-      <p *ngIf="extensionError" class="ext-error-msg">{{ extensionError }}</p>
-      
-      <!-- List of Loaded Extensions -->
-      <div class="loaded-exts-list">
-        <h4 class="sub-panel-title">Các nguồn hiện tại:</h4>
-        <div class="ext-items-grid">
-          <div *ngFor="let ext of extensions" class="ext-item card-glass">
-            <div class="ext-meta">
-              <span class="ext-name">{{ ext.name }}</span>
-              <span class="ext-ver">Phiên bản: {{ ext.version || '1.0.0' }}</span>
-            </div>
-            <button (click)="deleteExtension(ext)" *ngIf="ext.name !== 'TruyenQQ'" class="btn-danger-sm">Xóa</button>
-            <span *ngIf="ext.name === 'TruyenQQ'" class="default-badge">Mặc định</span>
-          </div>
-        </div>
-      </div>
-    </div>
-
-    <!-- Collapsible Advanced Filter Panel -->
-    <div *ngIf="showFilterPanel" class="filter-panel card-glass">
-      <h3 class="panel-title">
-        <span class="material-symbols-outlined panel-title-icon">tune</span>
-        <span>Bộ Lọc Truyện Nâng Cao</span>
-      </h3>
-      
-      <div class="filter-grid">
-        <!-- Status Filter -->
-        <div class="filter-group">
-          <label class="control-label">Trạng thái phát hành:</label>
-          <select [(ngModel)]="selectedStatus" (change)="fetchComics()" class="select-field">
-            <option value="">Tất cả trạng thái</option>
-            <option value="ongoing">Đang tiến hành / Đang cập nhật</option>
-            <option value="completed">Đã hoàn thành</option>
-          </select>
-        </div>
-
-        <!-- Sort Filter -->
-        <div class="filter-group">
-          <label class="control-label">Sắp xếp theo:</label>
-          <select [(ngModel)]="selectedSort" (change)="fetchComics()" class="select-field">
-            <option value="latest">Mới cập nhật</option>
-            <option value="title_asc">Tên truyện: A-Z</option>
-            <option value="title_desc">Tên truyện: Z-A</option>
-          </select>
-        </div>
-      </div>
-
-      <!-- Genres Selection -->
-      <div class="filter-group mt-3">
-        <label class="control-label">Thể loại truyện:</label>
-        <div class="genre-tags-grid">
-          <button 
-            *ngFor="let genre of popularGenres" 
-            type="button"
-            (click)="toggleGenre(genre)" 
-            class="genre-tag-btn" 
-            [class.active]="isGenreSelected(genre)">
-            {{ genre }}
-          </button>
-        </div>
-      </div>
-
-      <!-- Clear Filters Button -->
-      <div class="filter-actions mt-3">
-        <button (click)="clearFilters()" class="btn-secondary btn-clear-filters">
-          <span class="material-symbols-outlined btn-icon">restart_alt</span>
-          <span>Xóa toàn bộ bộ lọc</span>
+    <div class="filter-group">
+      <label class="control-label">Thể loại:</label>
+      <div class="genre-tags-grid">
+        <button
+          *ngFor="let genre of popularGenres"
+          type="button"
+          (click)="toggleGenre(genre)"
+          class="genre-tag-btn"
+          [class.active]="isGenreSelected(genre)">
+          {{ genre }}
         </button>
       </div>
     </div>
-
-    <!-- Search Form -->
-    <form (ngSubmit)="onSearch()" class="search-form">
-      <input type="text" [(ngModel)]="searchQuery" name="search" class="input-field search-input" [placeholder]="selectedSource === 'ALL' ? 'Tìm kiếm đồng thời trên tất cả các nguồn truyện...' : 'Tìm kiếm truyện trong nguồn ' + selectedSource + '...'">
-      <button type="submit" class="btn-primary search-submit-btn">
-        <span class="material-symbols-outlined btn-icon">search</span>
-        <span class="search-btn-label">Tìm kiếm</span>
-      </button>
-    </form>
   </div>
 
-  <!-- Comic List Grid -->
-  <div class="comics-section">
-    <h2 class="section-title">
-      {{ offlineStorage.isOnline() ? 'Danh sách truyện đề cử' : 'Truyện đã lưu ngoại tuyến trên thiết bị' }}
-    </h2>
+  <!-- Continue Reading Shelf (zero extra API call — instant from HistoryService) -->
+  <section *ngIf="recentReads().length > 0 && !searchQuery.trim()" class="continue-section">
+    <div class="section-header-row">
+      <h2 class="section-heading">Tiếp tục đọc</h2>
+      <a routerLink="/history" class="section-link">Xem lịch sử →</a>
+    </div>
 
-    <div *ngIf="comicService.lastBrowseError()" class="source-error-banner card-glass">
+    <div class="continue-grid">
+      <a
+        *ngFor="let item of recentReads()"
+        [routerLink]="['/read', getRouteComicId(item.source, item.comicId), item.lastChapterId]"
+        class="continue-card">
+        <img [appSmartImg]="comicService.getImageProxyUrl(item.comicCover)" [alt]="item.comicTitle" class="continue-thumb" />
+        <div class="continue-info">
+          <strong class="continue-title">{{ item.comicTitle }}</strong>
+          <span class="continue-chap">{{ item.lastChapterTitle }} · {{ item.source }}</span>
+        </div>
+        <span class="continue-arrow">Đọc →</span>
+      </a>
+    </div>
+  </section>
+
+  <!-- Main Editorial Poster Grid -->
+  <section class="comics-section">
+    <div class="section-header-row">
+      <h2 class="section-heading">
+        {{ offlineStorage.isOnline() ? (selectedSource === 'ALL' ? 'Mới cập nhật từ tất cả nguồn' : 'Mới cập nhật trên ' + selectedSource) : 'Truyện đã lưu ngoại tuyến' }}
+      </h2>
+      <span *ngIf="!isLoading && comics.length > 0" class="section-count">{{ comics.length }} bộ truyện</span>
+    </div>
+
+    <div *ngIf="comicService.lastBrowseError()" class="source-error-banner">
       <div class="source-error-text">
-        <span class="material-symbols-outlined" style="color: #f59e0b;">warning</span>
+        <span class="material-symbols-outlined" style="color: var(--warning);">warning</span>
         <span>{{ comicService.lastBrowseError() }}</span>
       </div>
       <button *ngIf="selectedSource !== 'TruyenQQ' && offlineStorage.isOnline()" (click)="switchToTruyenQQ()" class="btn-primary btn-switch-src">
@@ -154,20 +175,25 @@
     </div>
 
     <div *ngIf="!isLoading && comics.length > 0" class="comics-grid">
-      <div *ngFor="let comic of comics" class="comic-card card-glass" [routerLink]="['/comic', comic.id]">
+      <a
+        *ngFor="let comic of comics; let i = index; trackBy: trackByComic"
+        class="comic-card"
+        [routerLink]="['/comic', comic.id]">
         <div class="cover-wrapper">
-          <img [appSmartImg]="comic.coverUrl" [alt]="comic.title" class="comic-cover" loading="lazy">
+          <img
+            [appSmartImg]="comic.coverUrl"
+            [imgPriority]="i < 5 ? 'high' : 'auto'"
+            [alt]="comic.title"
+            class="comic-cover">
           <span class="source-badge">{{ comic.source }}</span>
         </div>
         <div class="comic-info">
-          <h3 class="comic-title">{{ comic.title }}</h3>
-          <p class="comic-author">Tác giả: {{ comic.author }}</p>
-          <div class="tags-container">
-            <span *ngFor="let tag of comic.tags" class="tag-badge">{{ tag }}</span>
-          </div>
-          <span class="status-badge" [class.completed]="comic.status === 'Đã hoàn thành'">{{ comic.status }}</span>
+          <h3 class="comic-title" [title]="comic.title">{{ comic.title }}</h3>
+          <span class="comic-sub" [class.completed]="comic.status === 'Đã hoàn thành'">
+            {{ comic.status || comic.author }}
+          </span>
         </div>
-      </div>
+      </a>
     </div>
-  </div>
+  </section>
 </div>

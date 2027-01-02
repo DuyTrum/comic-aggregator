@@ -1,16 +1,13 @@
 .navbar-container {
   min-height: calc(var(--header-height) + env(safe-area-inset-top, 0px));
   height: auto;
-  background-color: rgba(255, 253, 249, 0.92);
+  background-color: var(--bg-secondary);
   border-bottom: 1px solid var(--border);
-  box-shadow: 0 2px 14px rgba(68, 52, 34, 0.05);
   position: sticky;
   top: 0;
   left: 0;
   width: 100%;
   z-index: 100;
-  backdrop-filter: blur(14px);
-  -webkit-backdrop-filter: blur(14px);
   padding-top: env(safe-area-inset-top, 0px);
 }
 
@@ -106,8 +103,8 @@
 
 .nav-link.active {
   color: var(--accent-hover);
-  background-color: var(--accent-glow);
-  border-color: rgba(184, 101, 53, 0.25);
+  background-color: var(--accent-soft);
+  border-color: transparent;
   font-weight: 600;
 }
 
@@ -761,13 +758,10 @@
     bottom: 0;
     left: 0;
     right: 0;
-    height: calc(60px + env(safe-area-inset-bottom, 0px));
+    height: calc(58px + env(safe-area-inset-bottom, 0px));
     padding-bottom: env(safe-area-inset-bottom, 0px);
-    background: rgba(255, 253, 249, 0.96);
-    backdrop-filter: blur(16px);
-    -webkit-backdrop-filter: blur(16px);
+    background: var(--bg-secondary);
     border-top: 1px solid var(--border);
-    box-shadow: 0 -4px 18px rgba(68, 52, 34, 0.06);
     z-index: 200;
     justify-content: space-around;
     align-items: center;

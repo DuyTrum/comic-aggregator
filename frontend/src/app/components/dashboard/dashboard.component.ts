@@ -1,9 +1,10 @@
-import { Component, OnInit } from '@angular/core';
+import { Component, OnInit, computed } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { RouterLink } from '@angular/router';
 import { ComicService, Comic } from '../../services/comic.service';
 import { AuthService } from '../../services/auth.service';
+import { HistoryService } from '../../services/history.service';
 import { OfflineStorageService } from '../../services/offline-storage.service';
 import { SmartImgDirective } from '../../directives/smart-img.directive';
 
@@ -34,9 +35,13 @@ export class DashboardComponent implements OnInit {
   selectedGenres: string[] = [];
   popularGenres = ['Action', 'Fantasy', 'Comedy', 'Adventure', 'Romance', 'Drama', 'Historical', 'Demons'];
 
+  // Top 3 recent reads for instant "Tiếp tục đọc" strip (zero extra network requests!)
+  recentReads = computed(() => this.historyService.history().slice(0, 3));
+
   constructor(
     public comicService: ComicService,
     public authService: AuthService,
+    public historyService: HistoryService,
     public offlineStorage: OfflineStorageService
   ) {}
 
@@ -47,13 +52,17 @@ export class DashboardComponent implements OnInit {
   }
 
   fetchExtensions() {
-    this.comicService.getExtensions().subscribe(exts => {
-      this.extensions = exts;
-      // Keep 'ALL' valid alongside loaded extension names
+    this.comicService.getExtensions().subscribe((exts) => {
+      // Keep TruyenQQ first for instant default access
+      this.extensions = [...exts].sort((a, b) => {
+        if (a.name === 'TruyenQQ') return -1;
+        if (b.name === 'TruyenQQ') return 1;
+        return a.name.localeCompare(b.name);
+      });
       if (
         this.selectedSource !== 'ALL' &&
         this.extensions.length > 0 &&
-        !this.extensions.some(e => e.name === this.selectedSource)
+        !this.extensions.some((e) => e.name === this.selectedSource)
       ) {
         this.selectedSource = this.extensions[0].name;
         this.comicService.currentSource.set(this.selectedSource);
@@ -68,7 +77,7 @@ export class DashboardComponent implements OnInit {
       genres: this.selectedGenres.length > 0 ? this.selectedGenres : undefined,
       sortBy: this.selectedSort
     };
-    const sourceNames = this.extensions.map(e => e.name);
+    const sourceNames = this.extensions.map((e) => e.name);
     this.comicService.getComics(this.searchQuery, filters, sourceNames).subscribe({
       next: (data) => {
         this.comics = data;
@@ -84,9 +93,14 @@ export class DashboardComponent implements OnInit {
     this.fetchComics();
   }
 
+  selectSourceChip(sourceName: string) {
+    if (this.selectedSource === sourceName) return;
+    this.selectedSource = sourceName;
+    this.onSourceChangeNgModel();
+  }
+
   onSourceChangeNgModel() {
     this.comicService.currentSource.set(this.selectedSource);
-    // Reset filters when switching sources to avoid incorrect querying
     this.selectedStatus = '';
     this.selectedGenres = [];
     this.selectedSort = 'latest';
@@ -95,6 +109,7 @@ export class DashboardComponent implements OnInit {
 
   toggleFilterPanel() {
     this.showFilterPanel = !this.showFilterPanel;
+    if (this.showFilterPanel) this.showExtensionPanel = false;
   }
 
   toggleGenre(genre: string) {
@@ -120,6 +135,7 @@ export class DashboardComponent implements OnInit {
 
   toggleExtensionPanel() {
     this.showExtensionPanel = !this.showExtensionPanel;
+    if (this.showExtensionPanel) this.showFilterPanel = false;
   }
 
   addExtension() {
@@ -154,7 +170,7 @@ export class DashboardComponent implements OnInit {
       alert('Không thể xóa extension mặc định TruyenQQ!');
       return;
     }
-    
+
     if (!confirm(`Bạn có chắc chắn muốn xóa Extension ${ext.name}?`)) {
       return;
     }
@@ -173,5 +189,13 @@ export class DashboardComponent implements OnInit {
         alert(err.error?.error || 'Lỗi khi xóa extension.');
       }
     });
+  }
+
+  getRouteComicId(source: string, comicId: string): string {
+    return comicId.includes('::') ? comicId : `${source}::${comicId}`;
+  }
+
+  trackByComic(_idx: number, comic: Comic): string {
+    return comic.id;
   }
 }

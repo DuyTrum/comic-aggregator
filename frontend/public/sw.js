@@ -1,4 +1,4 @@
-const SHELL_CACHE = 'comaggref-shell-v3';
+const SHELL_CACHE = 'comaggref-shell-v4';
 const FONT_CACHE = 'comaggref-fonts-v1';
 const SHELL_ASSETS = [
   '/',
@@ -6,8 +6,8 @@ const SHELL_ASSETS = [
   '/manifest.webmanifest',
   '/favicon.png',
   '/logo.png',
-  '/icons/icon-192.png',
-  '/icons/icon-512.png'
+  '/icons/app-icon-192.png',
+  '/icons/app-icon-512.png'
 ];
 
 self.addEventListener('install', (event) => {
