@@ -1,6 +1,8 @@
-const CACHE_NAME = 'comaggref-shell-v1';
+const SHELL_CACHE = 'comaggref-shell-v2';
+const FONT_CACHE = 'comaggref-fonts-v1';
 const SHELL_ASSETS = [
   '/',
+  '/index.html',
   '/manifest.webmanifest',
   '/favicon.png',
   '/dinosaur_logo.png',
@@ -10,52 +12,120 @@ const SHELL_ASSETS = [
 
 self.addEventListener('install', (event) => {
   event.waitUntil(
-    caches.open(CACHE_NAME).then((cache) => cache.addAll(SHELL_ASSETS).catch(() => {}))
+    caches.open(SHELL_CACHE).then((cache) =>
+      Promise.allSettled(SHELL_ASSETS.map((asset) => cache.add(asset)))
+    )
   );
   self.skipWaiting();
 });
 
 self.addEventListener('activate', (event) => {
+  const validCaches = new Set([SHELL_CACHE, FONT_CACHE]);
   event.waitUntil(
     caches.keys().then((keys) =>
-      Promise.all(keys.filter((k) => k !== CACHE_NAME).map((k) => caches.delete(k)))
+      Promise.all(keys.filter((k) => !validCaches.has(k)).map((k) => caches.delete(k)))
     )
   );
   self.clients.claim();
 });
+
+function fetchWithTimeout(req, timeoutMs) {
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error('Network timeout')), timeoutMs);
+    fetch(req).then(
+      (res) => {
+        clearTimeout(timer);
+        resolve(res);
+      },
+      (err) => {
+        clearTimeout(timer);
+        reject(err);
+      }
+    );
+  });
+}
 
 self.addEventListener('fetch', (event) => {
   const req = event.request;
   if (req.method !== 'GET') return;
 
   const url = new URL(req.url);
+
+  // Cache Google Fonts & Material Symbols so icons and typography stay crisp offline
+  if (url.hostname === 'fonts.googleapis.com' || url.hostname === 'fonts.gstatic.com') {
+    event.respondWith(
+      caches.open(FONT_CACHE).then(async (cache) => {
+        const cached = await cache.match(req);
+        const networkPromise = fetch(req)
+          .then((resp) => {
+            if (resp && resp.status === 200) {
+              cache.put(req, resp.clone());
+            }
+            return resp;
+          })
+          .catch(() => cached);
+        return cached || networkPromise;
+      })
+    );
+    return;
+  }
+
   // Never intercept backend API calls or cross-origin comic images
   if (url.pathname.startsWith('/api/') || url.origin !== self.location.origin) {
     return;
   }
 
-  // Network-first for SPA navigation so updates are always fresh, fallback to cached shell offline
+  // SPA navigation: network-first (fast 4s timeout), fallback to cached app shell offline
   if (req.mode === 'navigate') {
     event.respondWith(
-      fetch(req)
+      fetchWithTimeout(req, 4000)
         .then((resp) => {
-          const clone = resp.clone();
-          caches.open(CACHE_NAME).then((c) => c.put(req, clone));
+          if (resp && resp.status === 200) {
+            const clone = resp.clone();
+            caches.open(SHELL_CACHE).then((c) => {
+              c.put('/', clone.clone());
+              c.put('/index.html', clone);
+            });
+          }
           return resp;
         })
-        .catch(() => caches.match('/') || caches.match(req))
+        .catch(async () => {
+          const cache = await caches.open(SHELL_CACHE);
+          return (
+            (await cache.match('/')) ||
+            (await cache.match('/index.html')) ||
+            (await cache.match(req))
+          );
+        })
     );
     return;
   }
 
-  // Stale-while-revalidate for local static assets
+  // Hashed Angular bundles (main-XXXX.js, styles-XXXX.css, chunk-XXXX.js): cache-first for instant boot
+  const isHashedBundle = /\-[A-Z0-9]{8,}\.(js|css)$/i.test(url.pathname);
+  if (isHashedBundle) {
+    event.respondWith(
+      caches.open(SHELL_CACHE).then(async (cache) => {
+        const cached = await cache.match(req);
+        if (cached) return cached;
+        const resp = await fetch(req);
+        if (resp && resp.status === 200) {
+          cache.put(req, resp.clone());
+        }
+        return resp;
+      })
+    );
+    return;
+  }
+
+  // Stale-while-revalidate for other local static assets
   event.respondWith(
-    caches.match(req).then((cached) => {
+    caches.open(SHELL_CACHE).then(async (cache) => {
+      const cached = await cache.match(req);
       const networkPromise = fetch(req)
         .then((resp) => {
           if (resp && resp.status === 200) {
-            const clone = resp.clone();
-            caches.open(CACHE_NAME).then((c) => c.put(req, clone));
+            cache.put(req, resp.clone());
           }
           return resp;
         })

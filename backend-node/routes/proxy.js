@@ -3,97 +3,251 @@ const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
 const axios = require('axios');
-const { runExtension } = require('../sandbox');
+const { runExtension, keepAliveHttpAgent, keepAliveHttpsAgent } = require('../sandbox');
 const { detectImageContentType, getRefererForUrl, isSafeExternalUrl } = require('../utils');
+
+const imageHttpClient = axios.create({
+  httpAgent: keepAliveHttpAgent,
+  httpsAgent: keepAliveHttpsAgent,
+  responseType: 'arraybuffer',
+  timeout: 15000,
+  maxContentLength: 20 * 1024 * 1024, // 20MB safety cap
+  validateStatus: () => true,
+});
+
+// Bounded in-memory LRU cache for proxied images (~35MB cap, safe for Render 512MB RAM)
+const MAX_MEM_IMAGE_BYTES = 35 * 1024 * 1024;
+const MAX_MEM_IMAGE_ENTRIES = 220;
+const imageMemCache = new Map(); // url -> { buffer, contentType, size }
+let imageMemBytes = 0;
+
+function getMemImage(url) {
+  const hit = imageMemCache.get(url);
+  if (!hit) return null;
+  // Promote to MRU
+  imageMemCache.delete(url);
+  imageMemCache.set(url, hit);
+  return hit;
+}
+
+function setMemImage(url, buffer, contentType) {
+  const size = buffer.length;
+  if (size > 4 * 1024 * 1024) return; // Don't pin huge >4MB images in RAM
+
+  const existing = imageMemCache.get(url);
+  if (existing) {
+    imageMemBytes -= existing.size;
+    imageMemCache.delete(url);
+  }
+
+  while (
+    imageMemCache.size >= MAX_MEM_IMAGE_ENTRIES ||
+    (imageMemBytes + size > MAX_MEM_IMAGE_BYTES && imageMemCache.size > 0)
+  ) {
+    const oldestKey = imageMemCache.keys().next().value;
+    const oldest = imageMemCache.get(oldestKey);
+    imageMemCache.delete(oldestKey);
+    if (oldest) imageMemBytes -= oldest.size;
+  }
+
+  imageMemCache.set(url, { buffer, contentType, size });
+  imageMemBytes += size;
+}
+
+// Bounded TTL cache for scraper responses (browse, detail, pages)
+function createTtlCache(maxEntries) {
+  const store = new Map();
+  return {
+    get(key) {
+      const entry = store.get(key);
+      if (!entry) return undefined;
+      if (Date.now() > entry.expiresAt) {
+        store.delete(key);
+        return undefined;
+      }
+      store.delete(key);
+      store.set(key, entry);
+      return entry.value;
+    },
+    set(key, value, ttlMs) {
+      if (store.has(key)) store.delete(key);
+      if (store.size >= maxEntries) {
+        store.delete(store.keys().next().value);
+      }
+      store.set(key, { value, expiresAt: Date.now() + ttlMs });
+    },
+  };
+}
 
 function createProxyRouter({ extensionsDir, cacheDir, cacheTtlDays }) {
   const router = express.Router();
   const resolvedCacheDir = path.resolve(cacheDir);
   const ttlMs = (cacheTtlDays || 7) * 24 * 60 * 60 * 1000;
 
+  const inFlightImages = new Map(); // url -> Promise<{ status, buffer?, contentType? }>
+  const inFlightApi = new Map(); // key -> Promise<any>
+  const browseCache = createTtlCache(80);
+  const detailCache = createTtlCache(200);
+  const pagesCache = createTtlCache(300);
+
+  async function coalesceApi(key, cache, ttl, fn) {
+    const cached = cache.get(key);
+    if (cached !== undefined) return cached;
+
+    const inflight = inFlightApi.get(key);
+    if (inflight) return inflight;
+
+    const promise = (async () => {
+      try {
+        const value = await fn();
+        if (value !== undefined && value !== null) {
+          cache.set(key, value, ttl);
+        }
+        return value;
+      } finally {
+        inFlightApi.delete(key);
+      }
+    })();
+
+    inFlightApi.set(key, promise);
+    return promise;
+  }
+
+  async function fetchImageUpstream(urlStr, filePath) {
+    const referer = getRefererForUrl(urlStr);
+    const headers = {
+      'User-Agent':
+        'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36',
+      Referer: referer,
+      Accept: 'image/avif,image/webp,image/apng,image/svg+xml,image/*,*/*;q=0.8',
+    };
+
+    let lastStatus = 502;
+    for (let attempt = 1; attempt <= 3; attempt++) {
+      try {
+        const response = await imageHttpClient.get(urlStr, { headers });
+        lastStatus = response.status;
+
+        if (response.status === 200 && response.data && response.data.byteLength > 0) {
+          const imageBuffer = Buffer.from(response.data);
+          const contentType =
+            (response.headers['content-type'] || '').split(';')[0].trim() ||
+            detectImageContentType(imageBuffer);
+
+          setMemImage(urlStr, imageBuffer, contentType);
+
+          // Persist to disk cache asynchronously so HTTP response returns immediately
+          setImmediate(() => {
+            try {
+              if (!fs.existsSync(resolvedCacheDir)) {
+                fs.mkdirSync(resolvedCacheDir, { recursive: true });
+              }
+              fs.writeFile(filePath, imageBuffer, () => {});
+            } catch {
+              // Ignore cache write failure in read-only cloud environments
+            }
+          });
+
+          return { status: 200, buffer: imageBuffer, contentType };
+        }
+
+        // Don't retry permanent client errors (except 429)
+        if (response.status >= 400 && response.status < 500 && response.status !== 429) {
+          return { status: response.status };
+        }
+      } catch {
+        lastStatus = 502;
+      }
+
+      if (attempt < 3) {
+        await new Promise((r) => setTimeout(r, attempt * 300));
+      }
+    }
+
+    return { status: lastStatus };
+  }
+
   router.get('/image', async (req, res) => {
-    const url = req.query.url;
-    if (!url || !isSafeExternalUrl(String(url))) {
+    const rawUrl = req.query.url;
+    const urlStr = String(rawUrl || '');
+    if (!urlStr || !isSafeExternalUrl(urlStr)) {
       return res.status(400).json({ error: 'Invalid or disallowed image URL' });
     }
 
-    try {
-      const hash = crypto.createHash('sha256').update(String(url)).digest('hex');
-      const filePath = path.join(resolvedCacheDir, hash);
+    const maxAgeSec = (cacheTtlDays || 7) * 24 * 60 * 60;
 
-      // Check local disk cache (skip gracefully if filesystem is read-only in serverless)
-      let imageBuffer = null;
-      let contentType = 'image/jpeg';
+    try {
+      // 1. Fast path: in-memory LRU cache (~0.5ms)
+      const memHit = getMemImage(urlStr);
+      if (memHit) {
+        res.setHeader('Content-Type', memHit.contentType);
+        res.setHeader('Cache-Control', `public, max-age=${maxAgeSec}, immutable`);
+        return res.send(memHit.buffer);
+      }
+
+      // 2. Disk cache check
+      const hash = crypto.createHash('sha256').update(urlStr).digest('hex');
+      const filePath = path.join(resolvedCacheDir, hash);
 
       try {
         if (fs.existsSync(filePath)) {
           const stat = fs.statSync(filePath);
-          if (Date.now() - stat.mtimeMs < ttlMs) {
-            imageBuffer = fs.readFileSync(filePath);
-            contentType = detectImageContentType(imageBuffer);
+          if (Date.now() - stat.mtimeMs < ttlMs && stat.size > 0) {
+            const imageBuffer = await fs.promises.readFile(filePath);
+            const contentType = detectImageContentType(imageBuffer);
+            setMemImage(urlStr, imageBuffer, contentType);
+            res.setHeader('Content-Type', contentType);
+            res.setHeader('Cache-Control', `public, max-age=${maxAgeSec}, immutable`);
+            return res.send(imageBuffer);
           }
         }
       } catch {
         // Ignore cache read error on ephemeral/read-only FS
       }
 
-      if (!imageBuffer) {
-        const referer = getRefererForUrl(String(url));
-        const response = await axios.get(String(url), {
-          responseType: 'arraybuffer',
-          timeout: 15000,
-          maxContentLength: 20 * 1024 * 1024, // 20MB safety cap
-          headers: {
-            'User-Agent':
-              'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36',
-            Referer: referer,
-            Accept: 'image/avif,image/webp,image/apng,image/svg+xml,image/*,*/*;q=0.8',
-          },
-          validateStatus: () => true,
+      // 3. Coalesced upstream fetch with retries
+      let pending = inFlightImages.get(urlStr);
+      if (!pending) {
+        pending = fetchImageUpstream(urlStr, filePath).finally(() => {
+          inFlightImages.delete(urlStr);
         });
-
-        if (response.status !== 200) {
-          return res.status(response.status).end();
-        }
-
-        imageBuffer = Buffer.from(response.data);
-        contentType =
-          (response.headers['content-type'] || '').split(';')[0].trim() ||
-          detectImageContentType(imageBuffer);
-
-        try {
-          if (!fs.existsSync(resolvedCacheDir)) {
-            fs.mkdirSync(resolvedCacheDir, { recursive: true });
-          }
-          fs.writeFileSync(filePath, imageBuffer);
-        } catch {
-          // Ignore cache write failure in read-only cloud environments
-        }
+        inFlightImages.set(urlStr, pending);
       }
 
-      res.setHeader('Content-Type', contentType);
-      res.setHeader('Cache-Control', `public, max-age=${(cacheTtlDays || 7) * 24 * 60 * 60}`);
-      return res.send(imageBuffer);
-    } catch (err) {
+      const result = await pending;
+      if (result.status !== 200 || !result.buffer) {
+        return res.status(result.status || 502).end();
+      }
+
+      res.setHeader('Content-Type', result.contentType);
+      res.setHeader('Cache-Control', `public, max-age=${maxAgeSec}, immutable`);
+      return res.send(result.buffer);
+    } catch {
       return res.status(500).end();
     }
   });
 
   router.post('/browse', async (req, res) => {
     const body = req.body || {};
-    const source = (body.source || '').trim() || 'MangaDex';
-    const query = body.query || '';
+    const source = (body.source || '').trim() || 'TruyenQQ';
+    const query = (body.query || '').trim();
 
     try {
       const params = {};
       if (query) params.query = query;
       if (body.status) params.status = body.status;
-      if (body.genres) params.genres = body.genres;
-      if (body.sortBy) params.sortBy = body.sortBy;
+      if (body.genres && body.genres.length > 0) params.genres = body.genres;
+      if (body.sortBy && body.sortBy !== 'latest') params.sortBy = body.sortBy;
 
-      const hasFilters = Boolean(body.status || (body.genres && body.genres.length > 0) || body.sortBy);
-      const method = query.trim() || hasFilters ? 'search' : 'getLatest';
-      const result = await runExtension(extensionsDir, source, method, method === 'search' ? params : {});
+      const hasFilters = Boolean(
+        body.status || (body.genres && body.genres.length > 0) || (body.sortBy && body.sortBy !== 'latest')
+      );
+      const method = query || hasFilters ? 'search' : 'getLatest';
+      const cacheKey = `browse:${source.toLowerCase()}:${method}:${JSON.stringify(params)}`;
+
+      const result = await coalesceApi(cacheKey, browseCache, 2 * 60 * 1000, () =>
+        runExtension(extensionsDir, source, method, method === 'search' ? params : {})
+      );
       return res.json(result);
     } catch (err) {
       console.error(`[Proxy/Browse] (${source}):`, err.message);
@@ -103,11 +257,14 @@ function createProxyRouter({ extensionsDir, cacheDir, cacheTtlDays }) {
 
   router.post('/detail', async (req, res) => {
     const body = req.body || {};
-    const source = (body.source || '').trim() || 'MangaDex';
+    const source = (body.source || '').trim() || 'TruyenQQ';
     const comicId = body.comicId;
 
     try {
-      const result = await runExtension(extensionsDir, source, 'getDetail', { comicId });
+      const cacheKey = `detail:${source.toLowerCase()}:${comicId}`;
+      const result = await coalesceApi(cacheKey, detailCache, 5 * 60 * 1000, () =>
+        runExtension(extensionsDir, source, 'getDetail', { comicId })
+      );
       return res.json(result);
     } catch (err) {
       console.error(`[Proxy/Detail] (${source}/${comicId}):`, err.message);
@@ -117,11 +274,14 @@ function createProxyRouter({ extensionsDir, cacheDir, cacheTtlDays }) {
 
   router.post('/chapters', async (req, res) => {
     const body = req.body || {};
-    const source = (body.source || '').trim() || 'MangaDex';
+    const source = (body.source || '').trim() || 'TruyenQQ';
     const comicId = body.comicId;
 
     try {
-      const detail = await runExtension(extensionsDir, source, 'getDetail', { comicId });
+      const cacheKey = `detail:${source.toLowerCase()}:${comicId}`;
+      const detail = await coalesceApi(cacheKey, detailCache, 5 * 60 * 1000, () =>
+        runExtension(extensionsDir, source, 'getDetail', { comicId })
+      );
       return res.json((detail && detail.chapters) || []);
     } catch (err) {
       console.error(`[Proxy/Chapters] (${source}/${comicId}):`, err.message);
@@ -131,12 +291,15 @@ function createProxyRouter({ extensionsDir, cacheDir, cacheTtlDays }) {
 
   router.post('/pages', async (req, res) => {
     const body = req.body || {};
-    const source = (body.source || '').trim() || 'MangaDex';
+    const source = (body.source || '').trim() || 'TruyenQQ';
     const comicId = body.comicId;
     const chapterId = body.chapterId;
 
     try {
-      const pages = await runExtension(extensionsDir, source, 'getPages', { comicId, chapterId });
+      const cacheKey = `pages:${source.toLowerCase()}:${chapterId}`;
+      const pages = await coalesceApi(cacheKey, pagesCache, 15 * 60 * 1000, () =>
+        runExtension(extensionsDir, source, 'getPages', { comicId, chapterId })
+      );
       return res.json(pages || []);
     } catch (err) {
       console.error(`[Proxy/Pages] (${source}/${chapterId}):`, err.message);

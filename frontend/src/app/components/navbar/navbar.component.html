@@ -157,6 +157,12 @@
       </ng-template>
     </div>
   </div>
+  <!-- Persistent Offline Status Bar -->
+  <div *ngIf="!offlineStorage.isOnline()" class="offline-global-bar">
+    <span class="material-symbols-outlined" style="font-size: 1rem;">wifi_off</span>
+    <span>Đang ngoại tuyến — Bạn vẫn có thể đọc mọi chương đã tải / tự lưu đệm trên máy.</span>
+    <a routerLink="/downloads" class="offline-bar-link">Mở truyện đã tải</a>
+  </div>
 </header>
 
 <!-- Mobile Bottom Navigation Bar (shows on screens <= 960px) -->
@@ -213,7 +219,7 @@
 
     <div *ngIf="isNativeApp" class="native-mode-banner">
       <span class="material-symbols-outlined">smartphone</span>
-      <span><strong>Chế độ Android trực tiếp:</strong> Đọc cả 7 nguồn truyện chạy thẳng bằng mạng điện thoại (không bị chặn IP, không cần mở PC).</span>
+      <span><strong>Chế độ Android trực tiếp:</strong> Đọc cả 6 nguồn truyện chạy thẳng bằng mạng điện thoại (không bị chặn IP, không cần mở PC).</span>
     </div>
 
     <p class="modal-desc">

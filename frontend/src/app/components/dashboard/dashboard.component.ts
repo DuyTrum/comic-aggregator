@@ -4,6 +4,7 @@ import { FormsModule } from '@angular/forms';
 import { RouterLink } from '@angular/router';
 import { ComicService, Comic } from '../../services/comic.service';
 import { AuthService } from '../../services/auth.service';
+import { OfflineStorageService } from '../../services/offline-storage.service';
 import { SmartImgDirective } from '../../directives/smart-img.directive';
 
 @Component({
@@ -20,7 +21,7 @@ export class DashboardComponent implements OnInit {
 
   // Extension management properties
   extensions: any[] = [];
-  selectedSource = 'MangaDex';
+  selectedSource = 'TruyenQQ';
   newExtensionUrl = '';
   isAddingExtension = false;
   extensionError = '';
@@ -33,7 +34,11 @@ export class DashboardComponent implements OnInit {
   selectedGenres: string[] = [];
   popularGenres = ['Action', 'Fantasy', 'Comedy', 'Adventure', 'Romance', 'Drama', 'Historical', 'Demons'];
 
-  constructor(private comicService: ComicService, public authService: AuthService) {}
+  constructor(
+    public comicService: ComicService,
+    public authService: AuthService,
+    public offlineStorage: OfflineStorageService
+  ) {}
 
   ngOnInit() {
     this.selectedSource = this.comicService.currentSource();
@@ -139,9 +144,14 @@ export class DashboardComponent implements OnInit {
     });
   }
 
+  switchToTruyenQQ() {
+    this.selectedSource = 'TruyenQQ';
+    this.onSourceChangeNgModel();
+  }
+
   deleteExtension(ext: any) {
-    if (ext.name === 'MangaDex') {
-      alert('Không thể xóa extension mặc định MangaDex!');
+    if (ext.name === 'TruyenQQ') {
+      alert('Không thể xóa extension mặc định TruyenQQ!');
       return;
     }
     
@@ -154,8 +164,8 @@ export class DashboardComponent implements OnInit {
         alert(`Đã xóa Extension: ${ext.name}`);
         this.fetchExtensions();
         if (this.selectedSource === ext.name) {
-          this.selectedSource = 'MangaDex';
-          this.comicService.currentSource.set('MangaDex');
+          this.selectedSource = 'TruyenQQ';
+          this.comicService.currentSource.set('TruyenQQ');
           this.fetchComics();
         }
       },

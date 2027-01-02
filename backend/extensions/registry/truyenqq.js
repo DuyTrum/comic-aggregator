@@ -19,7 +19,7 @@ function extractComicSlug(href) {
 
 module.exports = {
     name: "TruyenQQ",
-    version: "1.0.0",
+    version: "1.1.0",
 
     async getLatest() {
         try {
@@ -58,51 +58,51 @@ module.exports = {
     },
 
     async search(params) {
-        const query = (params.query || '').trim().toLowerCase();
+        const query = (params.query || '').trim();
         if (!query) {
             return this.getLatest();
         }
 
         try {
-            // TruyenQQ search is JS-rendered, so we fetch multiple latest pages and filter client-side
-            // Fetch first 3 pages of latest updates for broader coverage
-            const allComics = [];
-            for (let page = 1; page <= 3; page++) {
-                const url = BASE_URL + `/truyen-moi-cap-nhat/trang-${page}.html`;
-                const response = await axios.get(url, { headers: HEADERS, timeout: 15000 });
-                const $ = cheerio.load(response.data);
+            const url = BASE_URL + '/frontend/search/search';
+            const payload = 'search=' + encodeURIComponent(query);
+            
+            const response = await axios.post(url, payload, { 
+                headers: { 
+                    ...HEADERS, 
+                    'Content-Type': 'application/x-www-form-urlencoded' 
+                }, 
+                timeout: 15000 
+            });
+            
+            const $ = cheerio.load(response.data);
+            const comics = [];
 
-                $('ul.list_grid li').each((i, el) => {
-                    const $el = $(el);
-                    const titleEl = $el.find('.book_name a').first();
-                    const title = titleEl.text().trim();
-                    const href = titleEl.attr('href') || $el.find('.book_avatar a').attr('href') || '';
-                    const slug = extractComicSlug(href);
-                    const coverImg = $el.find('.book_avatar img').first();
-                    const coverUrl = coverImg.attr('src') || coverImg.attr('data-original') || '';
+            $('li').each((i, el) => {
+                const $el = $(el);
+                const titleEl = $el.find('.search_info p.name').first();
+                const title = titleEl.text().trim();
+                const hrefEl = $el.find('a').first();
+                const href = hrefEl.attr('href') || '';
+                const slug = extractComicSlug(href);
+                const coverImg = $el.find('.search_avatar img').first();
+                const coverUrl = coverImg.attr('src') || coverImg.attr('data-original') || '';
 
-                    if (title && slug) {
-                        allComics.push({
-                            id: slug,
-                            title: title,
-                            source: "TruyenQQ",
-                            coverUrl: coverUrl,
-                            description: '',
-                            author: 'TruyenQQ',
-                            status: 'Đang cập nhật',
-                            tags: []
-                        });
-                    }
-                });
-            }
+                if (title && slug) {
+                    comics.push({
+                        id: slug,
+                        title: title,
+                        source: "TruyenQQ",
+                        coverUrl: coverUrl,
+                        description: '',
+                        author: 'TruyenQQ',
+                        status: 'Đang cập nhật',
+                        tags: []
+                    });
+                }
+            });
 
-            // Client-side filter by keyword
-            const filtered = allComics.filter(c =>
-                c.title.toLowerCase().includes(query) ||
-                c.id.toLowerCase().includes(query.replace(/\s+/g, '-'))
-            );
-
-            return filtered.length > 0 ? filtered : allComics.slice(0, 30);
+            return comics;
         } catch (error) {
             throw new Error("Failed to search TruyenQQ: " + error.message);
         }
@@ -208,7 +208,8 @@ module.exports = {
                 author: author,
                 status: status,
                 tags: tags.slice(0, 6),
-                chapters: chapters
+                chapters: chapters,
+                originalUrl: url
             };
         } catch (error) {
             throw new Error("Failed to load TruyenQQ details for: " + comicId + ". Error: " + error.message);
@@ -229,8 +230,15 @@ module.exports = {
 
             const pages = [];
             $('.page-chapter img, .chapter_content img').each((i, el) => {
-                const src = $(el).attr('src') || $(el).attr('data-original') || '';
-                if (src && !pages.includes(src)) {
+                const src = ($(el).attr('data-original') || $(el).attr('data-src') || $(el).attr('src') || '').trim();
+                const lower = src.toLowerCase();
+                if (
+                    src &&
+                    src.startsWith('http') &&
+                    !lower.includes('/template/frontend/images/banner') &&
+                    !lower.includes('logo') &&
+                    !pages.includes(src)
+                ) {
                     pages.push(src);
                 }
             });

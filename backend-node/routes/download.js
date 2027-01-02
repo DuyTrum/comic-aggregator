@@ -4,7 +4,7 @@ const path = require('path');
 const crypto = require('crypto');
 const axios = require('axios');
 const { pool } = require('../db');
-const { runExtension } = require('../sandbox');
+const { runExtension, keepAliveHttpAgent, keepAliveHttpsAgent } = require('../sandbox');
 const {
   stripSourcePrefix,
   sanitizePath,
@@ -37,6 +37,8 @@ function createDownloadRouter({ extensionsDir, downloadDir }) {
     for (let attempt = 1; attempt <= retries; attempt++) {
       try {
         const res = await axios.get(url, {
+          httpAgent: keepAliveHttpAgent,
+          httpsAgent: keepAliveHttpsAgent,
           responseType: 'arraybuffer',
           timeout: 15000,
           headers: {
@@ -52,6 +54,9 @@ function createDownloadRouter({ extensionsDir, downloadDir }) {
         }
       } catch (err) {
         console.warn(`[Download] Retry ${attempt} failed for ${url}: ${err.message}`);
+      }
+      if (attempt < retries) {
+        await new Promise((r) => setTimeout(r, attempt * 300));
       }
     }
     return null;
@@ -84,16 +89,24 @@ function createDownloadRouter({ extensionsDir, downloadDir }) {
       fs.mkdirSync(chapterDir, { recursive: true });
 
       let downloadedCount = 0;
-      for (let i = 0; i < pageUrls.length; i++) {
-        const bytes = await downloadImageWithRetry(pageUrls[i], 3);
-        if (!bytes) throw new Error(`Failed to download page ${i}`);
-        fs.writeFileSync(path.join(chapterDir, `page_${i}`), bytes);
-        downloadedCount++;
-        await pool.query('UPDATE downloaded_chapters SET downloaded_pages = $1 WHERE id = $2', [
-          downloadedCount,
-          chapter.id,
-        ]);
-      }
+      let nextIdx = 0;
+      const concurrency = Math.min(4, pageUrls.length);
+      const workers = Array.from({ length: concurrency }, async () => {
+        while (nextIdx < pageUrls.length) {
+          const i = nextIdx++;
+          const bytes = await downloadImageWithRetry(pageUrls[i], 3);
+          if (!bytes) throw new Error(`Failed to download page ${i}`);
+          await fs.promises.writeFile(path.join(chapterDir, `page_${i}`), bytes);
+          downloadedCount++;
+          if (downloadedCount % 3 === 0 || downloadedCount === pageUrls.length) {
+            await pool.query('UPDATE downloaded_chapters SET downloaded_pages = $1 WHERE id = $2', [
+              downloadedCount,
+              chapter.id,
+            ]);
+          }
+        }
+      });
+      await Promise.all(workers);
 
       await pool.query(
         "UPDATE downloaded_chapters SET status = 'COMPLETED', downloaded_at = NOW() WHERE id = $1",

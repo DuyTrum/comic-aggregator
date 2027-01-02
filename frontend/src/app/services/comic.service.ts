@@ -1,9 +1,21 @@
 import { Injectable, signal } from '@angular/core';
 import { HttpClient } from '@angular/common/http';
-import { Observable, of, from, forkJoin, tap, catchError, map, timeout } from 'rxjs';
+import {
+  Observable,
+  of,
+  from,
+  forkJoin,
+  tap,
+  catchError,
+  map,
+  timeout,
+  retry,
+  firstValueFrom
+} from 'rxjs';
 import { AuthService } from './auth.service';
 import { getApiBaseUrl, isNativeMobile } from '../config';
 import { NativeScraperService } from './native-scraper.service';
+import { OfflineStorageService } from './offline-storage.service';
 
 export interface Comic {
   id: string;
@@ -15,6 +27,7 @@ export interface Comic {
   status: string;
   tags: string[];
   originalUrl?: string;
+  chapters?: Chapter[];
 }
 
 export interface Chapter {
@@ -34,6 +47,9 @@ export interface ReadingProgress {
   updatedAt?: string;
   tags?: string;
 }
+
+const DETAIL_CACHE_TTL_MS = 5 * 60 * 1000;
+const PAGES_CACHE_TTL_MS = 15 * 60 * 1000;
 
 @Injectable({
   providedIn: 'root'
@@ -55,120 +71,144 @@ export class ComicService {
     return `${this.baseUrl}/api/download`;
   }
 
-  // Short-lived in-memory cache so getChapters() after getComicDetail() avoids double fetch on mobile
-  private nativeDetailCache = new Map<string, { detail: Comic & { chapters: Chapter[] }; ts: number }>();
+  // Fast in-memory caches so ComicDetail + Viewer NEVER double-fetch the same comic/chapter
+  private detailCache = new Map<string, { detail: Comic & { chapters: Chapter[] }; ts: number }>();
+  private pagesCache = new Map<string, { pages: string[]; ts: number }>();
+  private warmedImages = new Set<string>();
 
-  // Premium mock data fallback when offline / unreachable
-  private mockComics: Comic[] = [
-    {
-      id: 'solo-leveling',
-      title: 'Solo Leveling',
-      source: 'MangaSource',
-      coverUrl: 'https://images.unsplash.com/photo-1607604276583-eef5d076aa5f?w=400&q=80',
-      description: 'Trong một thế giới nơi thợ săn phải chiến đấu với quái vật hung hãn để bảo vệ nhân loại, Sung Jin-Woo - thợ săn yếu nhất thế giới - đã có được một sức mạnh kỳ lạ tựa như hệ thống trò chơi.',
-      author: 'Chugong',
-      status: 'Đang tiến hành',
-      tags: ['Action', 'Fantasy', 'System', 'Adventure']
-    },
-    {
-      id: 'one-piece',
-      title: 'One Piece',
-      source: 'MangaSource',
-      coverUrl: 'https://images.unsplash.com/photo-1578632767115-351597cf2477?w=400&q=80',
-      description: 'Hành trình của cậu bé Monkey D. Luffy cùng các đồng đội trong băng hải tặc Mũ Rơm đi tìm kiếm kho báu huyền thoại One Piece và trở thành Vua Hải Tặc.',
-      author: 'Oda Eiichiro',
-      status: 'Đang tiến hành',
-      tags: ['Action', 'Comedy', 'Shounen', 'Adventure']
-    },
-    {
-      id: 'demon-slayer',
-      title: 'Kimetsu no Yaiba',
-      source: 'MangaSource',
-      coverUrl: 'https://images.unsplash.com/photo-1541701494587-cb58502866ab?w=400&q=80',
-      description: 'Tanjiro Kamado, một cậu bé hiền lành, phải tham gia tổ chức Sát Quỷ Đội sau khi gia đình cậu bị quỷ tàn sát dã man, đồng thời em gái Nezuko bị biến thành quỷ.',
-      author: 'Gotoge Koyoharu',
-      status: 'Đã hoàn thành',
-      tags: ['Action', 'Historical', 'Demons', 'Drama']
-    }
-  ];
-
-  private mockChapters: { [key: string]: Chapter[] } = {
-    'solo-leveling': [
-      { id: 'ch-01', title: 'Chương 1: Sự trỗi dậy của kẻ yếu nhất', comicId: 'solo-leveling', source: 'MangaSource' },
-      { id: 'ch-02', title: 'Chương 2: Ngôi đền kép bí ẩn', comicId: 'solo-leveling', source: 'MangaSource' },
-      { id: 'ch-03', title: 'Chương 3: Lựa chọn sinh tử', comicId: 'solo-leveling', source: 'MangaSource' }
-    ],
-    'one-piece': [
-      { id: 'ch-01', title: 'Chương 1: Bình minh phiêu lưu', comicId: 'one-piece', source: 'MangaSource' },
-      { id: 'ch-02', title: 'Chương 2: Cậu bé mũ rơm Luffy', comicId: 'one-piece', source: 'MangaSource' }
-    ],
-    'demon-slayer': [
-      { id: 'ch-01', title: 'Chương 1: Sự tàn khốc của số phận', comicId: 'demon-slayer', source: 'MangaSource' },
-      { id: 'ch-02', title: 'Chương 2: Người thầy Urokodaki', comicId: 'demon-slayer', source: 'MangaSource' }
-    ]
-  };
-
-  private mockPages: { [key: string]: string[] } = {
-    'solo-leveling-ch-01': [
-      'https://images.unsplash.com/photo-1618005182384-a83a8bd57fbe?w=800&q=80',
-      'https://images.unsplash.com/photo-1618005198143-e528346d9a99?w=800&q=80',
-      'https://images.unsplash.com/photo-1579783902614-a3fb3927b6a5?w=800&q=80'
-    ],
-    'solo-leveling-ch-02': [
-      'https://images.unsplash.com/photo-1534447677768-be436bb09401?w=800&q=80',
-      'https://images.unsplash.com/photo-1507525428034-b723cf961d3e?w=800&q=80'
-    ]
-  };
-
-  currentSource = signal<string>('MangaDex');
+  currentSource = signal<string>('TruyenQQ');
   totalUnreadCount = signal<number>(0);
+  lastBrowseError = signal<string>('');
 
   constructor(
     private http: HttpClient,
     private authService: AuthService,
-    private nativeScraper: NativeScraperService
+    private nativeScraper: NativeScraperService,
+    private offlineStorage: OfflineStorageService
   ) {}
 
   getExtensions(): Observable<any[]> {
-    if (isNativeMobile()) {
-      return of(this.nativeScraper.getBuiltInExtensions());
+    const filterExts = (list: any[]) =>
+      (list || []).filter((e) => e && String(e.name || '').toLowerCase() !== 'mangadex');
+
+    if (isNativeMobile() || !this.offlineStorage.isOnline()) {
+      return of(filterExts(this.nativeScraper.getBuiltInExtensions()));
     }
     return this.http.get<any[]>(`${this.baseUrl}/api/extensions`).pipe(
-      catchError(() => of(this.nativeScraper.getBuiltInExtensions()))
+      timeout(6000),
+      map(filterExts),
+      catchError(() => of(filterExts(this.nativeScraper.getBuiltInExtensions())))
     );
   }
 
   loadExtension(url: string): Observable<any> {
-    return this.http.post(`${this.baseUrl}/api/extensions/load`, { url }, { headers: this.authService.getAuthHeaders() });
+    return this.http.post(
+      `${this.baseUrl}/api/extensions/load`,
+      { url },
+      { headers: this.authService.getAuthHeaders() }
+    );
   }
 
   deleteExtension(id: string): Observable<any> {
-    return this.http.delete(`${this.baseUrl}/api/extensions/${id}`, { headers: this.authService.getAuthHeaders() });
+    return this.http.delete(`${this.baseUrl}/api/extensions/${id}`, {
+      headers: this.authService.getAuthHeaders()
+    });
   }
 
   // Proxy wrapper for images to avoid CORS & hotlink blocking
   getImageProxyUrl(originalUrl: string): string {
     if (!originalUrl) return '';
-    if (originalUrl.startsWith('http://localhost') || originalUrl.startsWith('data:') || originalUrl.startsWith('blob:')) {
+    if (
+      originalUrl.startsWith('http://localhost') ||
+      originalUrl.startsWith('data:') ||
+      originalUrl.startsWith('blob:') ||
+      originalUrl.includes('/api/proxy/image') ||
+      originalUrl.includes('/api/download/image')
+    ) {
       return originalUrl;
     }
     // On native Android APK, SmartImgDirective loads images natively via CapacitorHttp with custom Referer
     if (isNativeMobile()) {
       return originalUrl;
     }
-    // MangaDex has no hotlinking protection, so we load directly from their CDN to speed up
-    if (originalUrl.includes('mangadex.org')) {
-      return originalUrl;
-    }
     return `${this.baseUrl}/api/proxy/image?url=${encodeURIComponent(originalUrl)}`;
   }
 
-  // Browse list of comics (supports single source or 'ALL' cross-source aggregation)
+  // Fetch an image as a Blob (works on Web/PWA/Desktop via proxy and on Android via CapacitorHttp)
+  async fetchImageAsBlob(originalUrl: string): Promise<Blob | null> {
+    if (!originalUrl) return null;
+    if (isNativeMobile() && this.nativeScraper.needsNativeImageFetch(originalUrl)) {
+      return this.nativeScraper.fetchImageAsBlob(originalUrl);
+    }
+    try {
+      const target = this.getImageProxyUrl(originalUrl);
+      const resp = await fetch(target, { mode: 'cors', credentials: 'omit' });
+      if (!resp.ok) return null;
+      const blob = await resp.blob();
+      return blob && blob.size > 0 ? blob : null;
+    } catch {
+      return null;
+    }
+  }
+
+  /**
+   * Proactively pre-warm image URLs in browser HTTP cache or Android blob cache
+   * with bounded concurrency so scrolling & page flips are instant.
+   */
+  preloadImageUrls(urls: string[], concurrency = 4): void {
+    if (typeof window === 'undefined' || !urls || urls.length === 0) return;
+
+    const todo = urls.filter((u) => u && !u.startsWith('blob:') && !this.warmedImages.has(u));
+    if (todo.length === 0) return;
+
+    let idx = 0;
+    const workers = Math.min(concurrency, todo.length);
+
+    for (let w = 0; w < workers; w++) {
+      const runNext = () => {
+        if (idx >= todo.length) return;
+        const url = todo[idx++];
+        this.warmedImages.add(url);
+
+        if (this.warmedImages.size > 600) {
+          const first = this.warmedImages.values().next().value;
+          if (first) this.warmedImages.delete(first);
+        }
+
+        if (isNativeMobile() && this.nativeScraper.needsNativeImageFetch(url)) {
+          this.nativeScraper
+            .loadImageAsBlobUrl(url)
+            .catch(() => {})
+            .finally(() => runNext());
+          return;
+        }
+
+        const img = new Image();
+        img.referrerPolicy = 'no-referrer';
+        img.decoding = 'async';
+        img.onload = () => runNext();
+        img.onerror = () => {
+          this.warmedImages.delete(url);
+          runNext();
+        };
+        img.src = url;
+      };
+      runNext();
+    }
+  }
+
+  // Browse list of comics (supports single source, 'ALL', and offline fallback)
   getComics(
     keyword?: string,
     filters?: { status?: string; genres?: string[]; sortBy?: string },
     allSourceNames?: string[]
   ): Observable<Comic[]> {
+    this.lastBrowseError.set('');
+
+    if (!this.offlineStorage.isOnline()) {
+      return from(this.getOfflineComicsAsList(keyword));
+    }
+
     if (this.currentSource() === 'ALL') {
       const names =
         allSourceNames && allSourceNames.length > 0
@@ -177,6 +217,33 @@ export class ComicService {
       return this.getComicsAcrossSources(names, keyword, filters);
     }
     return this.getComicsFromSource(this.currentSource(), keyword, filters);
+  }
+
+  async getOfflineComicsAsList(keyword?: string): Promise<Comic[]> {
+    const records = await this.offlineStorage.getAllOfflineComics();
+    const q = (keyword || '').trim().toLowerCase();
+    const filtered = q
+      ? records.filter(
+          (r) => r.title.toLowerCase().includes(q) || (r.author || '').toLowerCase().includes(q)
+        )
+      : records;
+
+    const list: Comic[] = [];
+    for (const r of filtered) {
+      const coverUrl = await this.offlineStorage.getCoverDisplayUrl(r.comicId, r.coverUrl);
+      list.push({
+        id: r.comicId,
+        title: r.title,
+        source: r.source,
+        coverUrl,
+        description: r.description,
+        author: r.author,
+        status: r.status,
+        tags: r.tags || [],
+        originalUrl: r.originalUrl
+      });
+    }
+    return list;
   }
 
   /**
@@ -203,7 +270,6 @@ export class ComicService {
     );
     return forkJoin(requests).pipe(
       map((lists) => {
-        // Interleave results round-robin so every source shows up near the top
         const merged: Comic[] = [];
         const maxLen = Math.max(0, ...lists.map((l) => l.length));
         for (let i = 0; i < maxLen; i++) {
@@ -222,27 +288,33 @@ export class ComicService {
     sourceName: string,
     keyword?: string,
     filters?: { status?: string; genres?: string[]; sortBy?: string },
-    useMockOnError = true
+    reportError = true
   ): Observable<Comic[]> {
     if (isNativeMobile()) {
       return from(this.nativeScraper.browse(sourceName, keyword, filters)).pipe(
-        catchError(() => of([]))
+        catchError(() => {
+          if (reportError) {
+            this.lastBrowseError.set(`Không thể tải truyện từ nguồn ${sourceName}. Hãy thử chọn TruyenQQ.`);
+          }
+          return of([]);
+        })
       );
     }
 
     const payload: any = {
       source: sourceName,
-      query: keyword
+      query: keyword || ''
     };
     if (filters) {
       if (filters.status) payload.status = filters.status;
       if (filters.genres && filters.genres.length > 0) payload.genres = filters.genres;
-      if (filters.sortBy) payload.sortBy = filters.sortBy;
+      if (filters.sortBy && filters.sortBy !== 'latest') payload.sortBy = filters.sortBy;
     }
 
     return this.http.post<Comic[]>(`${this.proxyUrl}/browse`, payload).pipe(
-      tap(comics => {
-        comics.forEach(c => {
+      timeout(15000),
+      tap((comics) => {
+        comics.forEach((c) => {
           if (!c.id.includes('::')) {
             c.id = `${c.source}::${c.id}`;
           }
@@ -251,142 +323,252 @@ export class ComicService {
           }
         });
       }),
-      catchError(() => {
-        if (!useMockOnError) return of([]);
-        const mock = keyword
-          ? this.mockComics.filter(c => c.title.toLowerCase().includes(keyword.toLowerCase()))
-          : this.mockComics;
-        const copy = mock.map(c => ({ ...c }));
-        copy.forEach(c => {
-          if (!c.id.includes('::')) c.id = `${c.source}::${c.id}`;
-        });
-        return of(copy);
+      catchError((err) => {
+        if (reportError) {
+          const msg = err?.error?.error || '';
+          if (!this.offlineStorage.isOnline()) {
+            this.lastBrowseError.set('Bạn đang ngoại tuyến. Chỉ hiển thị truyện đã lưu trong máy.');
+            return from(this.getOfflineComicsAsList(keyword));
+          }
+          if (/403/.test(msg)) {
+            this.lastBrowseError.set(
+              `Nguồn ${sourceName} đang chặn IP máy chủ cloud (403). Hãy chọn TruyenQQ / MangaPill hoặc chạy bản local/Android.`
+            );
+          } else {
+            this.lastBrowseError.set(
+              `Không thể tải danh sách từ ${sourceName}. Hãy thử lại hoặc chuyển sang TruyenQQ.`
+            );
+          }
+        }
+        return of([]);
       })
     );
   }
 
-  // Get detailed information of a comic
-  getComicDetail(id: string): Observable<Comic> {
+  private normalizeDetailResult(
+    detail: Comic & { chapters?: Chapter[] },
+    sourceName: string
+  ): Comic & { chapters: Chapter[] } {
+    const normalizedId = detail.id.includes('::') ? detail.id : `${detail.source || sourceName}::${detail.id}`;
+    const chapters: Chapter[] = (detail.chapters || []).map((ch) => ({
+      ...ch,
+      source: ch.source || detail.source || sourceName,
+      comicId: ch.comicId && ch.comicId.includes('::') ? ch.comicId : normalizedId
+    }));
+
+    return {
+      ...detail,
+      id: normalizedId,
+      source: detail.source || sourceName,
+      coverUrl: detail.coverUrl ? this.getImageProxyUrl(detail.coverUrl) : '',
+      chapters
+    };
+  }
+
+  /**
+   * Fetch comic detail + ALL chapters in a SINGLE request (eliminates serial double-scrape)
+   * with 5-minute in-memory cache and seamless IndexedDB offline fallback.
+   */
+  getComicDetailWithChapters(id: string): Observable<Comic & { chapters: Chapter[] }> {
     const parts = id.split('::');
     const sourceName = parts.length > 1 ? parts[0] : this.currentSource();
     const realComicId = parts.length > 1 ? parts.slice(1).join('::') : id;
+    const cacheKey = `${sourceName}::${realComicId}`;
 
-    if (isNativeMobile()) {
-      const cacheKey = `${sourceName}::${realComicId}`;
-      return from(this.nativeScraper.getDetail(sourceName, realComicId)).pipe(
-        tap(detail => {
-          this.nativeDetailCache.set(cacheKey, { detail, ts: Date.now() });
-        }),
-        catchError(() => {
-          const comic = this.mockComics.find(c => c.id === realComicId) || this.mockComics[0];
-          const copy = { ...comic };
-          if (!copy.id.includes('::')) copy.id = `${copy.source}::${copy.id}`;
-          return of(copy);
-        })
-      );
+    const cached = this.detailCache.get(cacheKey);
+    if (cached && Date.now() - cached.ts < DETAIL_CACHE_TTL_MS) {
+      return of(cached.detail);
     }
 
-    return this.http.post<Comic>(`${this.proxyUrl}/detail`, {
-      source: sourceName,
-      comicId: realComicId
-    }).pipe(
-      tap(comic => {
-        if (!comic.id.includes('::')) {
-          comic.id = `${comic.source}::${comic.id}`;
-        }
-        if (comic.coverUrl) {
-          comic.coverUrl = this.getImageProxyUrl(comic.coverUrl);
-        }
-      }),
-      catchError(() => {
-        const comic = this.mockComics.find(c => c.id === realComicId) || this.mockComics[0];
-        const copy = { ...comic };
-        if (!copy.id.includes('::')) copy.id = `${copy.source}::${copy.id}`;
-        return of(copy);
-      })
-    );
-  }
-
-  // Get chapters list
-  getChapters(comicId: string): Observable<Chapter[]> {
-    const parts = comicId.split('::');
-    const sourceName = parts.length > 1 ? parts[0] : this.currentSource();
-    const realComicId = parts.length > 1 ? parts.slice(1).join('::') : comicId;
-
-    if (isNativeMobile()) {
-      const cacheKey = `${sourceName}::${realComicId}`;
-      const cached = this.nativeDetailCache.get(cacheKey);
-      if (cached && Date.now() - cached.ts < 60_000) {
-        return of(cached.detail.chapters || []);
+    const loadOfflineFallback = async (): Promise<Comic & { chapters: Chapter[] }> => {
+      const rec = await this.offlineStorage.getComicMetadata(cacheKey);
+      if (rec) {
+        const coverUrl = await this.offlineStorage.getCoverDisplayUrl(rec.comicId, rec.coverUrl);
+        return {
+          id: rec.comicId,
+          title: rec.title,
+          source: rec.source,
+          coverUrl,
+          description: rec.description,
+          author: rec.author,
+          status: rec.status,
+          tags: rec.tags || [],
+          originalUrl: rec.originalUrl,
+          chapters: rec.chapters || []
+        };
       }
-      return from(this.nativeScraper.getDetail(sourceName, realComicId)).pipe(
-        tap(detail => this.nativeDetailCache.set(cacheKey, { detail, ts: Date.now() })),
-        map(detail => detail.chapters || []),
-        catchError(() => of([]))
-      );
+      // Build minimal comic from any saved chapters of this comic
+      const savedChs = await this.offlineStorage.getChaptersForComic(cacheKey);
+      if (savedChs.length > 0) {
+        const first = savedChs[0];
+        return {
+          id: first.comicId,
+          title: first.comicTitle,
+          source: first.source,
+          coverUrl: first.comicCover,
+          description: 'Đang xem dữ liệu đã lưu ngoại tuyến trên thiết bị.',
+          author: first.source,
+          status: 'Offline',
+          tags: [],
+          chapters: savedChs.map((c) => ({
+            id: c.chapterId,
+            title: c.chapterTitle,
+            comicId: c.comicId,
+            source: c.source
+          }))
+        };
+      }
+      throw new Error('Offline and comic not cached locally');
+    };
+
+    if (!this.offlineStorage.isOnline()) {
+      return from(loadOfflineFallback());
     }
 
-    return this.http.post<Chapter[]>(`${this.proxyUrl}/chapters`, {
-      source: sourceName,
-      comicId: realComicId
-    }).pipe(
-      tap(chapters => {
-        chapters.forEach(ch => {
-          if (!ch.comicId.includes('::')) {
-            ch.comicId = `${ch.source}::${ch.comicId}`;
-          }
-        });
+    const sourceObs$: Observable<Comic & { chapters: Chapter[] }> = isNativeMobile()
+      ? from(this.nativeScraper.getDetail(sourceName, realComicId)).pipe(
+          map((d) => this.normalizeDetailResult(d, sourceName))
+        )
+      : this.http
+          .post<Comic & { chapters?: Chapter[] }>(`${this.proxyUrl}/detail`, {
+            source: sourceName,
+            comicId: realComicId
+          })
+          .pipe(
+            timeout(15000),
+            retry({ count: 1, delay: 400 }),
+            map((d) => this.normalizeDetailResult(d, sourceName))
+          );
+
+    return sourceObs$.pipe(
+      tap((normalized) => {
+        this.detailCache.set(cacheKey, { detail: normalized, ts: Date.now() });
+        // Cache metadata asynchronously so opening this comic offline works smoothly
+        this.offlineStorage
+          .saveComicMetadata(normalized, normalized.chapters, (u) => this.fetchImageAsBlob(u))
+          .catch(() => {});
       }),
-      catchError(() => {
-        const list = this.mockChapters[realComicId] || [];
-        const copy = list.map(ch => ({
-          ...ch,
-          comicId: ch.comicId.includes('::') ? ch.comicId : `${ch.source}::${ch.comicId}`
-        }));
-        return of(copy);
-      })
+      catchError(() => from(loadOfflineFallback()))
     );
   }
 
-  // Get list of page URLs for a specific chapter
+  // Get detailed information of a comic (reuses unified cache)
+  getComicDetail(id: string): Observable<Comic> {
+    return this.getComicDetailWithChapters(id);
+  }
+
+  // Get chapters list (reuses unified cache — ZERO extra network calls after getComicDetail!)
+  getChapters(comicId: string): Observable<Chapter[]> {
+    return this.getComicDetailWithChapters(comicId).pipe(
+      map((detail) => detail.chapters || []),
+      catchError(() => of([]))
+    );
+  }
+
+  // Get list of raw page URLs for a specific chapter (cached 15 min + auto-retry)
   getPages(comicId: string, chapterId: string): Observable<string[]> {
     const parts = comicId.split('::');
     const sourceName = parts.length > 1 ? parts[0] : this.currentSource();
     const realComicId = parts.length > 1 ? parts.slice(1).join('::') : comicId;
+    const cacheKey = `${sourceName}::${chapterId}`;
 
-    if (isNativeMobile()) {
-      return from(this.nativeScraper.getPages(sourceName, realComicId, chapterId)).pipe(
-        catchError(() => of([]))
-      );
+    const cached = this.pagesCache.get(cacheKey);
+    if (cached && Date.now() - cached.ts < PAGES_CACHE_TTL_MS) {
+      return of(cached.pages);
     }
 
-    return this.http.post<string[]>(`${this.proxyUrl}/pages`, {
-      source: sourceName,
-      comicId: realComicId,
-      chapterId: chapterId
-    }).pipe(
-      catchError(() => {
-        const key = `${realComicId}-${chapterId}`;
-        const pages = this.mockPages[key] || [
-          'https://images.unsplash.com/photo-1618005182384-a83a8bd57fbe?w=800&q=80',
-          'https://images.unsplash.com/photo-1618005198143-e528346d9a99?w=800&q=80'
-        ];
-        return of(pages);
-      })
+    const sourceObs$: Observable<string[]> = isNativeMobile()
+      ? from(this.nativeScraper.getPages(sourceName, realComicId, chapterId))
+      : this.http
+          .post<string[]>(`${this.proxyUrl}/pages`, {
+            source: sourceName,
+            comicId: realComicId,
+            chapterId
+          })
+          .pipe(timeout(15000), retry({ count: 1, delay: 400 }));
+
+    return sourceObs$.pipe(
+      tap((pages) => {
+        if (pages && pages.length > 0) {
+          this.pagesCache.set(cacheKey, { pages, ts: Date.now() });
+        }
+      }),
+      catchError(() => of([]))
     );
   }
 
-  // --- LIBRARY & HISTORY API CONNECTION (Requires JWT) ---
+  // ==================== DEVICE-LOCAL OFFLINE DOWNLOADS ====================
+
+  async downloadChapterToDevice(
+    comic: Comic,
+    chapter: Chapter,
+    chapters?: Chapter[],
+    isPinned = true,
+    signal?: AbortSignal
+  ): Promise<boolean> {
+    // Fast-path: if already auto-cached locally, pin instantly without network
+    if (isPinned) {
+      const existing = this.offlineStorage.getChapterRecordSync(comic.id, chapter.id);
+      if (existing) {
+        if (!existing.isPinned) {
+          await this.offlineStorage.pinExistingChapter(comic.id, chapter.id);
+        }
+        return true;
+      }
+    }
+
+    const pageUrls = await firstValueFrom(this.getPages(comic.id, chapter.id));
+    if (!pageUrls || pageUrls.length === 0) return false;
+
+    return this.offlineStorage.downloadChapter({
+      comic,
+      chapters,
+      chapter,
+      pageUrls,
+      isPinned,
+      concurrency: isPinned ? 4 : 2,
+      signal,
+      fetchBlob: (url) => this.fetchImageAsBlob(url)
+    });
+  }
+
+  async autoCacheChapterPages(
+    comic: Comic,
+    chapter: Chapter,
+    rawPageUrls: string[],
+    chapters?: Chapter[]
+  ): Promise<void> {
+    if (!rawPageUrls || rawPageUrls.length === 0) return;
+    if (this.offlineStorage.getChapterRecordSync(comic.id, chapter.id)) return;
+
+    await this.offlineStorage.downloadChapter({
+      comic,
+      chapters,
+      chapter,
+      pageUrls: rawPageUrls,
+      isPinned: false,
+      concurrency: 2,
+      fetchBlob: (url) => this.fetchImageAsBlob(url)
+    });
+  }
+
+  // --- LIBRARY & HISTORY API CONNECTION (Requires JWT, with Offline fallback) ---
 
   getBookmarkedComics(): Observable<any[]> {
     if (!this.authService.isAuthenticated()) return of([]);
+    if (!this.offlineStorage.isOnline()) {
+      const local = localStorage.getItem('local_bookmarks');
+      return of(local ? JSON.parse(local) : []);
+    }
     return this.http.get<any[]>(this.libraryUrl, { headers: this.authService.getAuthHeaders() }).pipe(
-      tap(bookmarks => {
-        bookmarks.forEach(b => {
+      timeout(8000),
+      tap((bookmarks) => {
+        bookmarks.forEach((b) => {
           if (b.coverUrl) {
             b.coverUrl = this.getImageProxyUrl(b.coverUrl);
           }
         });
+        localStorage.setItem('local_bookmarks', JSON.stringify(bookmarks));
         const total = bookmarks.reduce((sum, b) => sum + (b.unreadCount || 0), 0);
         this.totalUnreadCount.set(total);
       }),
@@ -396,135 +578,148 @@ export class ComicService {
         }
         const local = localStorage.getItem('local_bookmarks');
         const list = local ? JSON.parse(local) : [];
-        list.forEach((b: any) => {
-          if (b.coverUrl) {
-            b.coverUrl = this.getImageProxyUrl(b.coverUrl);
-          }
-        });
         return of(list);
       })
     );
   }
 
   checkLibraryUpdates(): Observable<any[]> {
-    if (!this.authService.isAuthenticated()) return of([]);
-    return this.http.post<any[]>(`${this.libraryUrl}/check-updates`, {}, { headers: this.authService.getAuthHeaders() }).pipe(
-      tap(bookmarks => {
-        bookmarks.forEach(b => {
-          if (b.coverUrl) {
-            b.coverUrl = this.getImageProxyUrl(b.coverUrl);
+    if (!this.authService.isAuthenticated() || !this.offlineStorage.isOnline()) return of([]);
+    return this.http
+      .post<any[]>(`${this.libraryUrl}/check-updates`, {}, { headers: this.authService.getAuthHeaders() })
+      .pipe(
+        timeout(15000),
+        tap((bookmarks) => {
+          bookmarks.forEach((b) => {
+            if (b.coverUrl) {
+              b.coverUrl = this.getImageProxyUrl(b.coverUrl);
+            }
+          });
+          const total = bookmarks.reduce((sum, b) => sum + (b.unreadCount || 0), 0);
+          this.totalUnreadCount.set(total);
+        }),
+        catchError((err) => {
+          if (err && (err.status === 401 || err.status === 403)) {
+            this.authService.logout();
           }
-        });
-        const total = bookmarks.reduce((sum, b) => sum + (b.unreadCount || 0), 0);
-        this.totalUnreadCount.set(total);
-      }),
-      catchError((err) => {
-        if (err && (err.status === 401 || err.status === 403)) {
-          this.authService.logout();
-        }
-        return of([]);
-      })
-    );
+          return of([]);
+        })
+      );
   }
 
   toggleBookmark(comic: Comic): Observable<any> {
     if (!this.authService.isAuthenticated()) return of(null);
-    return this.http.post(this.libraryUrl, {
-      comicIdOnSource: comic.id,
-      sourceName: comic.source,
-      comicTitle: comic.title,
-      coverUrl: comic.coverUrl
-    }, { headers: this.authService.getAuthHeaders() }).pipe(
-      catchError(() => {
-        const local = localStorage.getItem('local_bookmarks');
-        let list: any[] = local ? JSON.parse(local) : [];
-        const index = list.findIndex(b => b.comicIdOnSource === comic.id);
-        if (index > -1) {
-          list.splice(index, 1);
-        } else {
-          list.push({
-            comicIdOnSource: comic.id,
-            sourceName: comic.source,
-            comicTitle: comic.title,
-            coverUrl: comic.coverUrl
-          });
-        }
-        localStorage.setItem('local_bookmarks', JSON.stringify(list));
-        return of({ success: true });
-      })
-    );
+    return this.http
+      .post(
+        this.libraryUrl,
+        {
+          comicIdOnSource: comic.id,
+          sourceName: comic.source,
+          comicTitle: comic.title,
+          coverUrl: comic.coverUrl
+        },
+        { headers: this.authService.getAuthHeaders() }
+      )
+      .pipe(
+        catchError(() => {
+          const local = localStorage.getItem('local_bookmarks');
+          const list: any[] = local ? JSON.parse(local) : [];
+          const index = list.findIndex((b) => b.comicIdOnSource === comic.id);
+          if (index > -1) {
+            list.splice(index, 1);
+          } else {
+            list.push({
+              comicIdOnSource: comic.id,
+              sourceName: comic.source,
+              comicTitle: comic.title,
+              coverUrl: comic.coverUrl
+            });
+          }
+          localStorage.setItem('local_bookmarks', JSON.stringify(list));
+          return of({ success: true });
+        })
+      );
   }
 
   getReadingHistory(): Observable<ReadingProgress[]> {
-    if (!this.authService.isAuthenticated()) {
-      return of([]);
+    if (!this.authService.isAuthenticated() || !this.offlineStorage.isOnline()) {
+      const local = localStorage.getItem('local_history');
+      return of(local ? JSON.parse(local) : []);
     }
-    return this.http.get<ReadingProgress[]>(this.historyUrl, { headers: this.authService.getAuthHeaders() }).pipe(
-      catchError((err) => {
-        if (err && (err.status === 401 || err.status === 403)) {
-          this.authService.logout();
-        }
-        const local = localStorage.getItem('local_history');
-        return of(local ? JSON.parse(local) : []);
-      })
-    );
+    return this.http
+      .get<ReadingProgress[]>(this.historyUrl, { headers: this.authService.getAuthHeaders() })
+      .pipe(
+        timeout(6000),
+        tap((list) => {
+          localStorage.setItem('local_history', JSON.stringify(list || []));
+        }),
+        catchError((err) => {
+          if (err && (err.status === 401 || err.status === 403)) {
+            this.authService.logout();
+          }
+          const local = localStorage.getItem('local_history');
+          return of(local ? JSON.parse(local) : []);
+        })
+      );
   }
 
   updateReadingHistory(progress: ReadingProgress): Observable<any> {
-    if (!this.authService.isAuthenticated()) {
-      return of(null);
+    // Always save locally immediately so offline progress is never lost
+    try {
+      const local = localStorage.getItem('local_history');
+      const list: ReadingProgress[] = local ? JSON.parse(local) : [];
+      const index = list.findIndex((h) => h.comicId === progress.comicId);
+      if (index > -1) list[index] = progress;
+      else list.unshift(progress);
+      localStorage.setItem('local_history', JSON.stringify(list.slice(0, 100)));
+    } catch {
+      // ignore storage quota errors
     }
-    return this.http.post(this.historyUrl, progress, { headers: this.authService.getAuthHeaders() }).pipe(
-      catchError(() => {
-        const local = localStorage.getItem('local_history');
-        let list: ReadingProgress[] = local ? JSON.parse(local) : [];
-        const index = list.findIndex(h => h.comicId === progress.comicId);
-        if (index > -1) {
-          list[index] = progress;
-        } else {
-          list.push(progress);
-        }
-        localStorage.setItem('local_history', JSON.stringify(list));
-        return of({ success: true });
-      })
-    );
+
+    if (!this.authService.isAuthenticated() || !this.offlineStorage.isOnline()) {
+      return of({ success: true });
+    }
+    return this.http
+      .post(this.historyUrl, progress, { headers: this.authService.getAuthHeaders() })
+      .pipe(catchError(() => of({ success: true })));
   }
 
+  // Legacy backend download endpoints (kept for backward compatibility)
   downloadChapter(progress: any): Observable<any> {
     return this.http.post(`${this.downloadUrl}/chapter`, progress);
   }
 
   getDownloadStatus(chapterId: string): Observable<any> {
-    if (isNativeMobile()) {
-      return this.http.get(`${this.downloadUrl}/status/${chapterId}`).pipe(
-        timeout(2000),
-        catchError(() => of({ status: 'NOT_DOWNLOADED' }))
-      );
+    if (isNativeMobile() || !this.offlineStorage.isOnline()) {
+      return of({ status: 'NOT_DOWNLOADED' });
     }
     return this.http.get(`${this.downloadUrl}/status/${chapterId}`).pipe(
+      timeout(2000),
       catchError(() => of({ status: 'NOT_DOWNLOADED' }))
     );
   }
 
   getDownloadedChapters(comicId: string): Observable<any[]> {
-    if (isNativeMobile()) {
-      return this.http.get<any[]>(`${this.downloadUrl}/comic/${encodeURIComponent(comicId)}`).pipe(
-        timeout(2000),
-        catchError(() => of([]))
-      );
+    if (isNativeMobile() || !this.offlineStorage.isOnline()) {
+      return of([]);
     }
     return this.http.get<any[]>(`${this.downloadUrl}/comic/${encodeURIComponent(comicId)}`).pipe(
+      timeout(2000),
       catchError(() => of([]))
     );
   }
 
   getDownloadedList(): Observable<any[]> {
+    if (isNativeMobile() || !this.offlineStorage.isOnline()) {
+      return of([]);
+    }
     return this.http.get<any[]>(`${this.downloadUrl}/list`).pipe(
+      timeout(3000),
       catchError(() => of([]))
     );
   }
 
   deleteDownloadedChapter(chapterId: string): Observable<any> {
-    return this.http.delete(`${this.downloadUrl}/${chapterId}`);
+    return this.http.delete(`${this.downloadUrl}/${chapterId}`).pipe(catchError(() => of({})));
   }
 }

@@ -760,3 +760,34 @@
     display: none;
   }
 }
+
+
+/* Global Offline Banner below Navbar */
+.offline-global-bar {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 6px 14px;
+  background: rgba(245, 158, 11, 0.16);
+  border-top: 1px solid rgba(245, 158, 11, 0.35);
+  color: #fde68a;
+  font-size: 0.82rem;
+  text-align: center;
+}
+
+.offline-bar-link {
+  color: #fff;
+  background: rgba(245, 158, 11, 0.3);
+  border: 1px solid rgba(245, 158, 11, 0.55);
+  padding: 2px 10px;
+  border-radius: 14px;
+  text-decoration: none;
+  font-weight: 600;
+  font-size: 0.78rem;
+}
+
+.offline-bar-link:hover {
+  background: rgba(245, 158, 11, 0.45);
+}

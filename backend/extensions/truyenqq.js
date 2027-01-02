@@ -19,7 +19,7 @@ function extractComicSlug(href) {
 
 module.exports = {
     name: "TruyenQQ",
-    version: "1.0.0",
+    version: "1.1.0",
 
     async getLatest() {
         try {
@@ -230,8 +230,15 @@ module.exports = {
 
             const pages = [];
             $('.page-chapter img, .chapter_content img').each((i, el) => {
-                const src = $(el).attr('src') || $(el).attr('data-original') || '';
-                if (src && !pages.includes(src)) {
+                const src = ($(el).attr('data-original') || $(el).attr('data-src') || $(el).attr('src') || '').trim();
+                const lower = src.toLowerCase();
+                if (
+                    src &&
+                    src.startsWith('http') &&
+                    !lower.includes('/template/frontend/images/banner') &&
+                    !lower.includes('logo') &&
+                    !pages.includes(src)
+                ) {
                     pages.push(src);
                 }
             });

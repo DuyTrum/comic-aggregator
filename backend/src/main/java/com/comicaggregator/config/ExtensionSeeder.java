@@ -44,8 +44,7 @@ public class ExtensionSeeder implements CommandLineRunner {
             }
 
             // 2. Seed built-in extensions
-            seedExtension(dirPath, "MangaDex", "mangadex.js", "1.0.0");
-            seedExtension(dirPath, "TruyenQQ", "truyenqq.js", "1.0.0");
+            seedExtension(dirPath, "TruyenQQ", "truyenqq.js", "1.1.0");
             seedExtension(dirPath, "NetTruyen", "nettruyen.js", "1.0.0");
             seedExtension(dirPath, "NhatTruyen", "nhattruyen.js", "1.0.0");
             seedExtension(dirPath, "DocTruyen3Q", "doctruyen3q.js", "1.0.0");

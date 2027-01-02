@@ -324,3 +324,115 @@
     margin: 20px auto;
   }
 }
+
+
+/* Local IndexedDB Offline Storage Summary & Chapter Badges */
+.storage-summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 18px;
+  padding: 14px 18px;
+  margin-top: 16px;
+}
+
+.storage-stat {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.storage-label {
+  font-size: 0.74rem;
+  color: var(--text-secondary);
+}
+
+.storage-val {
+  font-size: 1rem;
+  color: var(--text-primary);
+}
+
+.btn-clear-cache {
+  margin-left: auto;
+  padding: 7px 12px;
+  font-size: 0.82rem;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.offline-status-msg {
+  font-size: 0.88rem;
+  color: #6ee7b7;
+  background: rgba(16, 185, 129, 0.12);
+  border: 1px solid rgba(16, 185, 129, 0.3);
+  padding: 10px 14px;
+  border-radius: var(--radius-md);
+  margin-bottom: 18px;
+}
+
+.comic-meta-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.btn-delete-comic {
+  align-self: flex-start;
+  margin-top: 4px;
+  background: none;
+  border: 1px solid rgba(239, 68, 68, 0.35);
+  color: #fca5a5;
+  padding: 3px 9px;
+  border-radius: 6px;
+  font-size: 0.74rem;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.btn-delete-comic:hover {
+  background: rgba(239, 68, 68, 0.14);
+}
+
+.chapter-actions {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+}
+
+.pin-btn {
+  background: none;
+  border: none;
+  cursor: pointer;
+  padding: 6px;
+  border-radius: 6px;
+  color: #7dd3fc;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.pin-btn:hover {
+  background: rgba(56, 189, 248, 0.14);
+}
+
+.pill-pinned {
+  font-size: 0.68rem;
+  padding: 1px 6px;
+  border-radius: 8px;
+  background: rgba(16, 185, 129, 0.16);
+  color: #34d399;
+  font-weight: 600;
+}
+
+.pill-auto {
+  font-size: 0.68rem;
+  padding: 1px 6px;
+  border-radius: 8px;
+  background: rgba(56, 189, 248, 0.15);
+  color: #7dd3fc;
+  font-weight: 600;
+}

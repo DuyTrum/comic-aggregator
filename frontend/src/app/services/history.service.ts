@@ -1,6 +1,6 @@
 import { Injectable, signal } from '@angular/core';
 import { HttpClient } from '@angular/common/http';
-import { Observable, tap } from 'rxjs';
+import { Observable, tap, catchError, of } from 'rxjs';
 import { AuthService } from './auth.service';
 import { getApiBaseUrl } from '../config';
 
@@ -81,13 +81,11 @@ export class HistoryService {
    */
   addHistory(item: ReadingHistory): Observable<any> {
     item.lastReadAt = new Date();
-    
-    if (!this.authService.isAuthenticated()) {
-      this.addLocalHistory(item);
-      return new Observable(observer => {
-        observer.next(item);
-        observer.complete();
-      });
+    // Always keep local history fresh so offline reading history works seamlessly
+    this.addLocalHistory(item);
+
+    if (!this.authService.isAuthenticated() || (typeof navigator !== 'undefined' && !navigator.onLine)) {
+      return of(item);
     }
 
     return this.http.post<any>(this.apiUrl, item, {
@@ -95,7 +93,8 @@ export class HistoryService {
     }).pipe(
       tap(() => {
         this.loadHistory(); // Refresh list
-      })
+      }),
+      catchError(() => of(item))
     );
   }
 

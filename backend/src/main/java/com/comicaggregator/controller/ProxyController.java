@@ -159,7 +159,7 @@ public class ProxyController {
         String source = (String) body.get("source");
         String query = (String) body.get("query");
         if (source == null || source.trim().isEmpty()) {
-            source = "MangaDex";
+            source = "TruyenQQ";
         }
 
         try {
@@ -174,7 +174,8 @@ public class ProxyController {
             if (body.get("sortBy") != null) params.put("sortBy", body.get("sortBy"));
 
             // If we have filters but no search query, we should still call "search" to execute advanced filtering!
-            boolean hasFilters = body.get("status") != null || body.get("genres") != null || body.get("sortBy") != null;
+            Object sortBy = body.get("sortBy");
+            boolean hasFilters = body.get("status") != null || body.get("genres") != null || (sortBy != null && !"latest".equals(sortBy));
 
             if ((query != null && !query.trim().isEmpty()) || hasFilters) {
                 resultJson = scraperService.runExtension(source, "search", params);
@@ -198,7 +199,7 @@ public class ProxyController {
         String source = (String) body.get("source");
         String comicId = (String) body.get("comicId");
         if (source == null || source.trim().isEmpty()) {
-            source = "MangaDex";
+            source = "TruyenQQ";
         }
 
         try {
@@ -217,7 +218,7 @@ public class ProxyController {
         String source = (String) body.get("source");
         String comicId = (String) body.get("comicId");
         if (source == null || source.trim().isEmpty()) {
-            source = "MangaDex";
+            source = "TruyenQQ";
         }
 
         try {
@@ -237,7 +238,7 @@ public class ProxyController {
         String comicId = (String) body.get("comicId");
         String chapterId = (String) body.get("chapterId");
         if (source == null || source.trim().isEmpty()) {
-            source = "MangaDex";
+            source = "TruyenQQ";
         }
 
         try {

@@ -179,8 +179,8 @@ export class AdminComponent implements OnInit {
   }
 
   deleteExtension(ext: any) {
-    if (ext.name === 'MangaDex') {
-      alert('Không thể xóa extension mặc định MangaDex!');
+    if (ext.name === 'TruyenQQ') {
+      alert('Không thể xóa extension mặc định TruyenQQ!');
       return;
     }
     

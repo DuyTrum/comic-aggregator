@@ -3,12 +3,12 @@
 
 ---
 
-ComicAggregator là một ứng dụng Desktop Hybrid hiện đại, gom tất cả các nguồn truyện tranh lớn (như MangaDex, TruyenQQ, FoxTruyen) về một mối duy nhất. Ứng dụng loại bỏ 100% các loại quảng cáo độc hại từ nguồn gốc, hỗ trợ tải ảnh qua proxy cục bộ vượt chặn hotlink và tối ưu hóa bộ nhớ đệm hình ảnh trên ổ cứng nhằm mang lại trải nghiệm đọc truyện tuyệt vời nhất.
+ComicAggregator là một ứng dụng Desktop Hybrid hiện đại, gom tất cả các nguồn truyện tranh lớn (như TruyenQQ, NetTruyen, NhatTruyen, DocTruyen3Q, FoxTruyen, MangaPill) về một mối duy nhất. Ứng dụng loại bỏ 100% các loại quảng cáo độc hại từ nguồn gốc, hỗ trợ tải ảnh qua proxy cục bộ vượt chặn hotlink, lưu đọc ngoại tuyến trực tiếp trên thiết bị (IndexedDB + PWA) và tối ưu hóa bộ nhớ đệm hình ảnh nhằm mang lại trải nghiệm đọc truyện mượt mà nhất.
 
 ## 🚀 Tính năng nổi bật
 
 ### 📖 Trải nghiệm đọc truyện cao cấp
-* **Đa nguồn truyện**: Tích hợp sẵn MangaDex (quốc tế), TruyenQQ (Việt Nam), và FoxTruyen (Việt Nam).
+* **Đa nguồn truyện**: Tích hợp sẵn TruyenQQ, NetTruyen, NhatTruyen, DocTruyen3Q, FoxTruyen (Việt Nam) và MangaPill (quốc tế).
 * **Lọc sạch quảng cáo**: Loại bỏ hoàn toàn pop-up, redirect, mã script quảng cáo gây đơ máy từ các nguồn gốc.
 * **Đồng bộ thời gian thực**: Đăng ký tài khoản, lưu trữ danh mục truyện yêu thích (Thư viện) và ghi nhớ chương truyện/vị trí cuộn trang hiện tại (Lịch sử đọc) khi đọc.
 * **Chế độ đọc linh hoạt**: Hỗ trợ cuộn dọc liên tục (Webtoon) hoặc lật trang (Manga).

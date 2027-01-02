@@ -58,8 +58,8 @@
               <span class="ext-name">{{ ext.name }}</span>
               <span class="ext-ver">Phiên bản: {{ ext.version || '1.0.0' }}</span>
             </div>
-            <button (click)="deleteExtension(ext)" *ngIf="ext.name !== 'MangaDex'" class="btn-danger-sm">Xóa</button>
-            <span *ngIf="ext.name === 'MangaDex'" class="default-badge">Mặc định</span>
+            <button (click)="deleteExtension(ext)" *ngIf="ext.name !== 'TruyenQQ'" class="btn-danger-sm">Xóa</button>
+            <span *ngIf="ext.name === 'TruyenQQ'" class="default-badge">Mặc định</span>
           </div>
         </div>
       </div>
@@ -130,14 +130,27 @@
 
   <!-- Comic List Grid -->
   <div class="comics-section">
-    <h2 class="section-title">Danh sách truyện đề cử</h2>
+    <h2 class="section-title">
+      {{ offlineStorage.isOnline() ? 'Danh sách truyện đề cử' : 'Truyện đã lưu ngoại tuyến trên thiết bị' }}
+    </h2>
+
+    <div *ngIf="comicService.lastBrowseError()" class="source-error-banner card-glass">
+      <div class="source-error-text">
+        <span class="material-symbols-outlined" style="color: #f59e0b;">warning</span>
+        <span>{{ comicService.lastBrowseError() }}</span>
+      </div>
+      <button *ngIf="selectedSource !== 'TruyenQQ' && offlineStorage.isOnline()" (click)="switchToTruyenQQ()" class="btn-primary btn-switch-src">
+        Chuyển sang TruyenQQ
+      </button>
+    </div>
 
     <div *ngIf="isLoading" class="loader-container">
       <div class="spinner"></div>
     </div>
 
     <div *ngIf="!isLoading && comics.length === 0" class="empty-state">
-      <p>Không tìm thấy truyện tranh nào phù hợp từ nguồn {{ selectedSource }}.</p>
+      <p *ngIf="!offlineStorage.isOnline()">Chưa có truyện ngoại tuyến nào. Khi có mạng, hãy mở truyện và bấm "Tải 5 chương" để đọc khi mất mạng!</p>
+      <p *ngIf="offlineStorage.isOnline()">Không tìm thấy truyện tranh nào phù hợp từ nguồn {{ selectedSource }}.</p>
     </div>
 
     <div *ngIf="!isLoading && comics.length > 0" class="comics-grid">

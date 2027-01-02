@@ -799,3 +799,151 @@
     font-size: 0.9rem;
   }
 }
+
+
+/* Offline badges, page skeleton, retry cards, and reader error box */
+.offline-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 9px;
+  border-radius: 20px;
+  font-size: 0.72rem;
+  font-weight: 600;
+  background: rgba(16, 185, 129, 0.16);
+  color: #34d399;
+  border: 1px solid rgba(16, 185, 129, 0.35);
+  flex-shrink: 0;
+}
+
+.offline-save-btn {
+  font-size: 0.85rem;
+  padding: 8px 12px;
+}
+
+.offline-save-btn.saved {
+  border-color: rgba(16, 185, 129, 0.45);
+  color: #34d399;
+  background: rgba(16, 185, 129, 0.12);
+}
+
+.settings-offline-box {
+  padding-top: 10px;
+  border-top: 1px solid var(--border);
+}
+
+.batch-offline-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+}
+
+.offline-batch-msg {
+  font-size: 0.78rem;
+  color: #6ee7b7;
+  line-height: 1.4;
+}
+
+.loader-container {
+  flex-direction: column;
+  gap: 12px;
+}
+
+.loading-hint {
+  font-size: 0.88rem;
+  color: var(--text-secondary);
+}
+
+.page-wrapper {
+  position: relative;
+  width: 100%;
+}
+
+.page-wrapper.is-loading {
+  min-height: 220px;
+}
+
+.page-skeleton {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  color: var(--text-secondary);
+  font-size: 0.84rem;
+  background: rgba(255, 255, 255, 0.03);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.04);
+  pointer-events: none;
+}
+
+.page-retry-box {
+  min-height: 180px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  padding: 24px 16px;
+  color: var(--text-secondary);
+  background: rgba(255, 255, 255, 0.03);
+  border: 1px dashed rgba(245, 158, 11, 0.4);
+  margin: 8px 0;
+  border-radius: var(--radius-md);
+  cursor: pointer;
+}
+
+.btn-retry-sm {
+  padding: 6px 14px;
+  font-size: 0.82rem;
+}
+
+.img-hidden {
+  display: none !important;
+}
+
+.manga-loading-overlay {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  pointer-events: none;
+}
+
+.reader-error-box {
+  max-width: 460px;
+  width: calc(100% - 32px);
+  margin: 120px auto 40px;
+  padding: 32px 24px;
+  text-align: center;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+}
+
+.reader-error-box p {
+  color: var(--text-secondary);
+  font-size: 0.92rem;
+  line-height: 1.55;
+}
+
+.reader-error-actions {
+  display: flex;
+  gap: 10px;
+  margin-top: 8px;
+  flex-wrap: wrap;
+  justify-content: center;
+}
+
+@media (max-width: 768px) {
+  .offline-save-btn {
+    padding: 8px;
+    min-width: 38px;
+    min-height: 38px;
+    justify-content: center;
+  }
+}

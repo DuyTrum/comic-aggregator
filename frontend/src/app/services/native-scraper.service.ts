@@ -12,35 +12,29 @@ const NHATTRUYEN_BASE = 'https://nhattruyenqq.com';
 const DOCTRUYEN3Q_BASE = 'https://doctruyen3qhub.co';
 const MANGAPILL_BASE = 'https://mangapill.com';
 
-const MANGADEX_GENRE_MAP: Record<string, string> = {
-  Action: '391b0423-d847-456f-aff0-8b0cfc03066b',
-  Fantasy: 'cdad7e68-1419-41dd-95d2-4475ee6966a9',
-  Comedy: '4d32b506-ff2e-4176-a8f2-95fbbd23d24e',
-  Adventure: '87cc8730-130d-4172-8d9b-8c1b1384d097',
-  Romance: '423e2eae-977e-4134-b68d-80f613a7b7ec',
-  Drama: 'b9caf177-ad2d-491c-9f2c-e04551fda544',
-  Historical: '337a0a82-2f3e-4d07-a0c7-0399d8be2d11',
-  Demons: '3bbd0af3-583b-4ab8-a733-1437bf7ba845'
-};
-
 @Injectable({
   providedIn: 'root'
 })
 export class NativeScraperService {
   // Bounded LRU cache of Object URLs for hotlink-protected images (keeps mobile RAM low)
   private imageBlobCache = new Map<string, string>();
-  private readonly MAX_CACHED_IMAGES = 90;
+  private inflightImages = new Map<string, Promise<string>>();
+  private readonly MAX_CACHED_IMAGES = 120;
   private netTruyenBase = NETTRUYEN_FALLBACK;
   private netTruyenCheckedAt = 0;
 
+  // Bounded concurrency queue so Android WebView doesn't choke when many images mount at once
+  private activeNativeFetches = 0;
+  private readonly MAX_CONCURRENT_NATIVE_FETCHES = 4;
+  private nativeFetchQueue: (() => void)[] = [];
+
   getBuiltInExtensions() {
     return [
-      { id: 'native-truyenqq', name: 'TruyenQQ', version: '1.0.0', sourceUrl: 'native://truyenqq' },
+      { id: 'native-truyenqq', name: 'TruyenQQ', version: '1.1.0', sourceUrl: 'native://truyenqq' },
       { id: 'native-nettruyen', name: 'NetTruyen', version: '1.0.0', sourceUrl: 'native://nettruyen' },
       { id: 'native-nhattruyen', name: 'NhatTruyen', version: '1.0.0', sourceUrl: 'native://nhattruyen' },
       { id: 'native-doctruyen3q', name: 'DocTruyen3Q', version: '1.0.0', sourceUrl: 'native://doctruyen3q' },
       { id: 'native-foxtruyen', name: 'FoxTruyen', version: '1.1.0', sourceUrl: 'native://foxtruyen' },
-      { id: 'native-mangadex', name: 'MangaDex', version: '1.0.0', sourceUrl: 'native://mangadex' },
       { id: 'native-mangapill', name: 'MangaPill', version: '1.0.0', sourceUrl: 'native://mangapill' }
     ];
   }
@@ -52,7 +46,6 @@ export class NativeScraperService {
       url.startsWith('blob:') ||
       url.startsWith('assets/') ||
       url.startsWith('/') ||
-      url.includes('mangadex.org') ||
       url.includes('unsplash.com') ||
       url.includes('/api/proxy/image') ||
       url.includes('/api/download/image')
@@ -100,63 +93,120 @@ export class NativeScraperService {
     }
   }
 
-  async loadImageAsBlobUrl(originalUrl: string): Promise<string> {
-    if (!this.needsNativeImageFetch(originalUrl)) {
-      return originalUrl;
+  private async runWithNativeLimit<T>(fn: () => Promise<T>): Promise<T> {
+    if (this.activeNativeFetches >= this.MAX_CONCURRENT_NATIVE_FETCHES) {
+      await new Promise<void>((resolve) => this.nativeFetchQueue.push(resolve));
     }
-
-    const cached = this.imageBlobCache.get(originalUrl);
-    if (cached) {
-      this.imageBlobCache.delete(originalUrl);
-      this.imageBlobCache.set(originalUrl, cached);
-      return cached;
-    }
-
+    this.activeNativeFetches++;
     try {
-      const res = await CapacitorHttp.get({
-        url: originalUrl,
-        responseType: 'blob',
-        headers: {
-          'User-Agent': CHROME_UA,
-          Referer: this.getRefererForUrl(originalUrl),
-          Accept: 'image/avif,image/webp,image/apng,image/*,*/*;q=0.8'
-        },
-        connectTimeout: 12000,
-        readTimeout: 15000
-      });
+      return await fn();
+    } finally {
+      this.activeNativeFetches--;
+      const next = this.nativeFetchQueue.shift();
+      if (next) next();
+    }
+  }
 
-      if (res.status !== 200 || !res.data) {
-        return originalUrl;
-      }
-
-      const contentType =
-        (res.headers['Content-Type'] || res.headers['content-type'] || 'image/jpeg')
-          .split(';')[0]
-          .trim();
-
-      const base64Data = typeof res.data === 'string' ? res.data : '';
+  private async base64ToBlob(base64Data: string, contentType: string): Promise<Blob> {
+    try {
+      // Native browser C++ base64 decoder: 5-10x faster and zero UI-thread stall
+      const resp = await fetch(`data:${contentType};base64,${base64Data}`);
+      return await resp.blob();
+    } catch {
       const binaryStr = atob(base64Data);
       const bytes = new Uint8Array(binaryStr.length);
       for (let i = 0; i < binaryStr.length; i++) {
         bytes[i] = binaryStr.charCodeAt(i);
       }
+      return new Blob([bytes], { type: contentType });
+    }
+  }
 
-      const blob = new Blob([bytes], { type: contentType });
-      const blobUrl = URL.createObjectURL(blob);
+  async fetchImageAsBlob(originalUrl: string): Promise<Blob | null> {
+    if (!originalUrl) return null;
+    return this.runWithNativeLimit(async () => {
+      for (let attempt = 1; attempt <= 3; attempt++) {
+        try {
+          const res = await CapacitorHttp.get({
+            url: originalUrl,
+            responseType: 'blob',
+            headers: {
+              'User-Agent': CHROME_UA,
+              Referer: this.getRefererForUrl(originalUrl),
+              Accept: 'image/avif,image/webp,image/apng,image/*,*/*;q=0.8'
+            },
+            connectTimeout: 12000,
+            readTimeout: 15000
+          });
 
-      if (this.imageBlobCache.size >= this.MAX_CACHED_IMAGES) {
-        const oldestKey = this.imageBlobCache.keys().next().value;
-        if (oldestKey) {
-          const oldBlobUrl = this.imageBlobCache.get(oldestKey);
-          if (oldBlobUrl) URL.revokeObjectURL(oldBlobUrl);
-          this.imageBlobCache.delete(oldestKey);
+          if (res.status === 200 && res.data && typeof res.data === 'string') {
+            const contentType =
+              (res.headers['Content-Type'] || res.headers['content-type'] || 'image/jpeg')
+                .split(';')[0]
+                .trim();
+            return await this.base64ToBlob(res.data, contentType);
+          }
+          if (res.status >= 400 && res.status < 500 && res.status !== 429) {
+            return null;
+          }
+        } catch {
+          // retry
+        }
+        if (attempt < 3) {
+          await new Promise((r) => setTimeout(r, attempt * 350));
         }
       }
-      this.imageBlobCache.set(originalUrl, blobUrl);
-      return blobUrl;
-    } catch {
+      return null;
+    });
+  }
+
+  async loadImageAsBlobUrl(originalUrl: string, forceRefresh = false): Promise<string> {
+    if (!this.needsNativeImageFetch(originalUrl)) {
       return originalUrl;
     }
+
+    if (!forceRefresh) {
+      const cached = this.imageBlobCache.get(originalUrl);
+      if (cached) {
+        this.imageBlobCache.delete(originalUrl);
+        this.imageBlobCache.set(originalUrl, cached);
+        return cached;
+      }
+
+      const inflight = this.inflightImages.get(originalUrl);
+      if (inflight) return inflight;
+    }
+
+    const promise = (async () => {
+      try {
+        const blob = await this.fetchImageAsBlob(originalUrl);
+        if (!blob || blob.size === 0) return originalUrl;
+
+        const blobUrl = URL.createObjectURL(blob);
+
+        const prev = this.imageBlobCache.get(originalUrl);
+        if (prev) {
+          URL.revokeObjectURL(prev);
+          this.imageBlobCache.delete(originalUrl);
+        } else if (this.imageBlobCache.size >= this.MAX_CACHED_IMAGES) {
+          const oldestKey = this.imageBlobCache.keys().next().value;
+          if (oldestKey) {
+            const oldBlobUrl = this.imageBlobCache.get(oldestKey);
+            if (oldBlobUrl) URL.revokeObjectURL(oldBlobUrl);
+            this.imageBlobCache.delete(oldestKey);
+          }
+        }
+        this.imageBlobCache.set(originalUrl, blobUrl);
+        return blobUrl;
+      } catch {
+        return originalUrl;
+      } finally {
+        this.inflightImages.delete(originalUrl);
+      }
+    })();
+
+    this.inflightImages.set(originalUrl, promise);
+    return promise;
   }
 
   private normalizeImg(url: string, baseUrl: string): string {
@@ -190,36 +240,33 @@ export class NativeScraperService {
     query?: string,
     filters?: { status?: string; genres?: string[]; sortBy?: string }
   ): Promise<Comic[]> {
-    const src = (source || 'MangaDex').toLowerCase();
-    if (src === 'truyenqq') return this.browseTruyenQQ(query);
+    const src = (source || 'TruyenQQ').toLowerCase();
     if (src === 'foxtruyen') return this.browseTruyenClone(FOXTRUYEN_BASE, 'FoxTruyen', query);
     if (src === 'nettruyen') return this.browseMojoSite(await this.getNetTruyenBase(), 'NetTruyen', query, filters);
     if (src === 'nhattruyen') return this.browseMojoSite(NHATTRUYEN_BASE, 'NhatTruyen', query, filters);
     if (src === 'doctruyen3q') return this.browseDocTruyen3Q(query);
     if (src === 'mangapill') return this.browseMangaPill(query);
-    return this.browseMangaDex(query, filters);
+    return this.browseTruyenQQ(query);
   }
 
   async getDetail(source: string, realComicId: string): Promise<Comic & { chapters: Chapter[] }> {
-    const src = (source || 'MangaDex').toLowerCase();
-    if (src === 'truyenqq') return this.detailTruyenClone(TRUYENQQ_BASE, 'TruyenQQ', realComicId, false);
+    const src = (source || 'TruyenQQ').toLowerCase();
     if (src === 'foxtruyen') return this.detailTruyenClone(FOXTRUYEN_BASE, 'FoxTruyen', realComicId, true);
     if (src === 'nettruyen') return this.detailMojoSite(await this.getNetTruyenBase(), 'NetTruyen', realComicId);
     if (src === 'nhattruyen') return this.detailMojoSite(NHATTRUYEN_BASE, 'NhatTruyen', realComicId);
     if (src === 'doctruyen3q') return this.detailDocTruyen3Q(realComicId);
     if (src === 'mangapill') return this.detailMangaPill(realComicId);
-    return this.detailMangaDex(realComicId);
+    return this.detailTruyenClone(TRUYENQQ_BASE, 'TruyenQQ', realComicId, false);
   }
 
   async getPages(source: string, _realComicId: string, chapterId: string): Promise<string[]> {
-    const src = (source || 'MangaDex').toLowerCase();
-    if (src === 'truyenqq') return this.pagesTruyenClone(TRUYENQQ_BASE, chapterId, false);
+    const src = (source || 'TruyenQQ').toLowerCase();
     if (src === 'foxtruyen') return this.pagesTruyenClone(FOXTRUYEN_BASE, chapterId, true);
     if (src === 'nettruyen') return this.pagesMojoSite(await this.getNetTruyenBase(), chapterId);
     if (src === 'nhattruyen') return this.pagesMojoSite(NHATTRUYEN_BASE, chapterId);
     if (src === 'doctruyen3q') return this.pagesDocTruyen3Q(chapterId);
     if (src === 'mangapill') return this.pagesMangaPill(chapterId);
-    return this.pagesMangaDex(chapterId);
+    return this.pagesTruyenClone(TRUYENQQ_BASE, chapterId, false);
   }
 
   private async getNetTruyenBase(): Promise<string> {
@@ -240,128 +287,6 @@ export class NativeScraperService {
     }
     this.netTruyenCheckedAt = Date.now();
     return this.netTruyenBase;
-  }
-
-  // ==================== MANGADEX ====================
-  private async browseMangaDex(
-    query?: string,
-    filters?: { status?: string; genres?: string[]; sortBy?: string }
-  ): Promise<Comic[]> {
-    let url =
-      'https://api.mangadex.org/manga?limit=30&includes[]=cover_art&contentRating[]=safe&contentRating[]=suggestive';
-    if (query && query.trim()) url += `&title=${encodeURIComponent(query.trim())}`;
-    if (filters?.status) {
-      const isCompleted = filters.status === 'Đã hoàn thành' || filters.status === 'completed';
-      url += `&status[]=${isCompleted ? 'completed' : 'ongoing'}`;
-    }
-    if (filters?.genres && filters.genres.length > 0) {
-      for (const g of filters.genres) {
-        const uuid = MANGADEX_GENRE_MAP[g];
-        if (uuid) url += `&includedTags[]=${uuid}`;
-      }
-    }
-    if (filters?.sortBy === 'title_asc') url += '&order[title]=asc';
-    else if (filters?.sortBy === 'title_desc') url += '&order[title]=desc';
-    else url += '&order[latestUploadedChapter]=desc';
-
-    const res = await CapacitorHttp.get({ url, headers: { 'User-Agent': 'ComicAggregator/1.0.0' } });
-    const list = (res.data && res.data.data) || [];
-    return list.map((manga: any) => {
-      const title =
-        manga.attributes.title.en ||
-        manga.attributes.title.ja ||
-        (Object.values(manga.attributes.title)[0] as string) ||
-        'Untitled';
-      const desc =
-        manga.attributes.description.en ||
-        manga.attributes.description.ja ||
-        (Object.values(manga.attributes.description)[0] as string) ||
-        'No description available.';
-      const coverRel = (manga.relationships || []).find((r: any) => r.type === 'cover_art');
-      const fileName = coverRel?.attributes?.fileName || '';
-      const coverUrl = fileName
-        ? `https://uploads.mangadex.org/covers/${manga.id}/${fileName}.256.jpg`
-        : 'https://images.unsplash.com/photo-1607604276583-eef5d076aa5f?w=400&q=80';
-      return {
-        id: `MangaDex::${manga.id}`,
-        title,
-        source: 'MangaDex',
-        coverUrl,
-        description: desc.substring(0, 200) + (desc.length > 200 ? '...' : ''),
-        author: 'MangaDex Creator',
-        status: manga.attributes.status === 'completed' ? 'Đã hoàn thành' : 'Đang tiến hành',
-        tags: (manga.attributes.tags || []).slice(0, 4).map((t: any) => t.attributes.name.en)
-      };
-    });
-  }
-
-  private async detailMangaDex(comicId: string): Promise<Comic & { chapters: Chapter[] }> {
-    const detailRes = await CapacitorHttp.get({
-      url: `https://api.mangadex.org/manga/${comicId}?includes[]=cover_art`,
-      headers: { 'User-Agent': 'ComicAggregator/1.0.0' }
-    });
-    const manga = detailRes.data.data;
-    const title =
-      manga.attributes.title.en ||
-      manga.attributes.title.ja ||
-      (Object.values(manga.attributes.title)[0] as string) ||
-      'Untitled';
-    const desc =
-      manga.attributes.description.en ||
-      manga.attributes.description.ja ||
-      (Object.values(manga.attributes.description)[0] as string) ||
-      'No description available.';
-    const coverRel = (manga.relationships || []).find((r: any) => r.type === 'cover_art');
-    const fileName = coverRel?.attributes?.fileName || '';
-    const coverUrl = fileName
-      ? `https://uploads.mangadex.org/covers/${manga.id}/${fileName}.256.jpg`
-      : 'https://images.unsplash.com/photo-1607604276583-eef5d076aa5f?w=400&q=80';
-
-    const feedRes = await CapacitorHttp.get({
-      url: `https://api.mangadex.org/manga/${comicId}/feed?limit=100&order[chapter]=asc&contentRating[]=safe&contentRating[]=suggestive`,
-      headers: { 'User-Agent': 'ComicAggregator/1.0.0' }
-    });
-
-    const seen = new Set<string>();
-    const chapters: Chapter[] = [];
-    for (const ch of (feedRes.data && feedRes.data.data) || []) {
-      const chapNum = ch.attributes.chapter || '0';
-      const lang = ch.attributes.translatedLanguage || 'en';
-      const key = `${chapNum}-${lang}`;
-      if (!seen.has(key)) {
-        seen.add(key);
-        chapters.push({
-          id: ch.id,
-          title: `Chapter ${chapNum} [${lang.toUpperCase()}]${ch.attributes.title ? ': ' + ch.attributes.title : ''}`,
-          comicId: `MangaDex::${comicId}`,
-          source: 'MangaDex'
-        });
-      }
-    }
-
-    return {
-      id: `MangaDex::${manga.id}`,
-      title,
-      source: 'MangaDex',
-      coverUrl,
-      description: desc,
-      author: 'MangaDex Creator',
-      status: manga.attributes.status === 'completed' ? 'Đã hoàn thành' : 'Đang tiến hành',
-      tags: (manga.attributes.tags || []).slice(0, 4).map((t: any) => t.attributes.name.en),
-      originalUrl: `https://mangadex.org/title/${comicId}`,
-      chapters
-    };
-  }
-
-  private async pagesMangaDex(chapterId: string): Promise<string[]> {
-    const res = await CapacitorHttp.get({
-      url: `https://api.mangadex.org/at-home/server/${chapterId}`,
-      headers: { 'User-Agent': 'ComicAggregator/1.0.0' }
-    });
-    const host = res.data.baseUrl;
-    const hash = res.data.chapter.hash;
-    const filenames: string[] = res.data.chapter.data || [];
-    return filenames.map((f) => `${host}/data/${hash}/${f}`);
   }
 
   // ==================== TRUYENQQ & FOXTRUYEN (TRUYENGG) ====================
@@ -544,12 +469,22 @@ export class NativeScraperService {
     const doc = this.parseHtml(res.data);
     const pages: string[] = [];
     doc.querySelectorAll('.page-chapter img, .chapter_content img, .content_detail img').forEach((img) => {
-      const src =
+      const src = (
         img.getAttribute('data-original') ||
         img.getAttribute('data-src') ||
         img.getAttribute('src') ||
-        '';
-      if (src && src.startsWith('http') && !pages.includes(src)) pages.push(src);
+        ''
+      ).trim();
+      const lower = src.toLowerCase();
+      if (
+        src &&
+        src.startsWith('http') &&
+        !lower.includes('/template/frontend/images/banner') &&
+        !lower.includes('logo') &&
+        !pages.includes(src)
+      ) {
+        pages.push(src);
+      }
     });
     return pages;
   }

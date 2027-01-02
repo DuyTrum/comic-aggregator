@@ -170,6 +170,7 @@ export class NotificationService {
    */
   async checkForUpdates(silent = false): Promise<number> {
     if (this.isChecking()) return 0;
+    if (typeof navigator !== 'undefined' && !navigator.onLine) return 0;
     this.isChecking.set(true);
 
     let newlyFoundCount = 0;

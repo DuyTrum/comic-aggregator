@@ -5,6 +5,7 @@ import { FormsModule } from '@angular/forms';
 import { AuthService } from '../../services/auth.service';
 import { ComicService } from '../../services/comic.service';
 import { NotificationService } from '../../services/notification.service';
+import { OfflineStorageService } from '../../services/offline-storage.service';
 import { SmartImgDirective } from '../../directives/smart-img.directive';
 import {
   getApiBaseUrl,
@@ -34,6 +35,7 @@ export class NavbarComponent implements OnInit {
     public authService: AuthService,
     public comicService: ComicService,
     public notificationService: NotificationService,
+    public offlineStorage: OfflineStorageService,
     private router: Router
   ) {}
 

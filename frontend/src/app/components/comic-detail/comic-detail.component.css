@@ -561,3 +561,79 @@
     grid-template-columns: 1fr;
   }
 }
+
+
+/* Batch offline download toolbar & offline chapter badges */
+.chapters-header-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin-bottom: 16px;
+}
+
+.offline-count-hint {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 0.82rem;
+  color: #34d399;
+  margin-left: 16px;
+}
+
+.batch-download-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.btn-batch-sm {
+  padding: 6px 12px;
+  font-size: 0.82rem;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.btn-batch-stop {
+  padding: 6px 12px;
+  font-size: 0.82rem;
+  color: #fca5a5;
+  border-color: rgba(239, 68, 68, 0.45);
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.batch-status-banner {
+  font-size: 0.86rem;
+  color: #6ee7b7;
+  background: rgba(16, 185, 129, 0.1);
+  border: 1px solid rgba(16, 185, 129, 0.25);
+  padding: 10px 14px;
+  border-radius: var(--radius-md);
+  margin-bottom: 14px;
+}
+
+.offline-ready-badge {
+  font-size: 0.7rem;
+  padding: 2px 7px;
+  border-radius: 10px;
+  background: rgba(16, 185, 129, 0.16);
+  color: #34d399;
+  font-weight: 600;
+}
+
+.cached-ready-badge {
+  font-size: 0.7rem;
+  padding: 2px 7px;
+  border-radius: 10px;
+  background: rgba(56, 189, 248, 0.15);
+  color: #7dd3fc;
+  font-weight: 600;
+}
+
+.chapter-row.offline-unavailable {
+  opacity: 0.45;
+}

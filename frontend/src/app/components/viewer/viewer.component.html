@@ -8,10 +8,14 @@
         <span class="back-text">Thoát</span>
       </a>
       <span class="comic-name">{{ comic?.title }}</span>
+      <span *ngIf="isReadingOffline" class="offline-pill" title="Đang đọc trực tiếp từ bộ nhớ máy (0ms, không tốn mạng)">
+        <span class="material-symbols-outlined" style="font-size: 0.9rem;">offline_pin</span>
+        <span class="hide-xs">Offline</span>
+      </span>
     </div>
     
     <div class="chapter-nav-center">
-      <button (click)="goToPrevChapter()" [disabled]="getCurrentChapterIndex() === 0" class="nav-arrow-btn" style="display: flex; align-items: center; justify-content: center;">
+      <button (click)="goToPrevChapter()" [disabled]="getCurrentChapterIndex() <= 0" class="nav-arrow-btn" style="display: flex; align-items: center; justify-content: center;">
         <span class="material-symbols-outlined" style="font-size: 1.25rem;">chevron_left</span>
       </button>
       <div class="select-wrapper">
@@ -22,12 +26,27 @@
         </select>
         <span class="material-symbols-outlined dropdown-arrow">arrow_drop_down</span>
       </div>
-      <button (click)="goToNextChapter()" [disabled]="getCurrentChapterIndex() === chapters.length - 1" class="nav-arrow-btn" style="display: flex; align-items: center; justify-content: center;">
+      <button (click)="goToNextChapter()" [disabled]="getCurrentChapterIndex() < 0 || getCurrentChapterIndex() >= chapters.length - 1" class="nav-arrow-btn" style="display: flex; align-items: center; justify-content: center;">
         <span class="material-symbols-outlined" style="font-size: 1.25rem;">chevron_right</span>
       </button>
     </div>
 
     <div class="header-right">
+      <!-- 1-Click Save Current Chapter Offline -->
+      <button
+        (click)="saveCurrentChapterOffline()"
+        [disabled]="isCurrentChapterPinned() || getCurrentDownloadPercent() !== null"
+        class="btn-secondary offline-save-btn"
+        [class.saved]="isCurrentChapterPinned()"
+        [title]="isCurrentChapterPinned() ? 'Chương này đã lưu offline trong máy' : 'Lưu chương này vào máy để đọc không cần mạng'">
+        <span class="material-symbols-outlined btn-icon" [class.rotating]="getCurrentDownloadPercent() !== null">
+          {{ isCurrentChapterPinned() ? 'offline_pin' : (getCurrentDownloadPercent() !== null ? 'progress_activity' : 'download') }}
+        </span>
+        <span class="hide-xs">
+          {{ isCurrentChapterPinned() ? 'Đã lưu' : (getCurrentDownloadPercent() !== null ? getCurrentDownloadPercent() + '%' : 'Lưu Offline') }}
+        </span>
+      </button>
+
       <button (click)="translateVisiblePage()" [disabled]="isTranslatingPage" class="btn-secondary translate-btn" title="AI dịch trang đang xem sang tiếng Việt">
         <span class="material-symbols-outlined btn-icon" [class.rotating]="isTranslatingPage">translate</span>
         <span class="hide-xs">{{ isTranslatingPage ? 'Đang dịch...' : 'AI Dịch' }}</span>
@@ -109,14 +128,43 @@
       <span class="setting-label">Độ sáng: {{ brightness }}%</span>
       <input type="range" [(ngModel)]="brightness" min="30" max="120" step="5" class="brightness-slider">
     </div>
+
+    <!-- Quick Offline Buffer inside Reader -->
+    <div class="settings-option settings-offline-box">
+      <span class="setting-label">Đọc không cần mạng (Offline):</span>
+      <button
+        (click)="downloadNextChaptersOffline(5)"
+        [disabled]="isOfflineBatchDownloading || !offlineStorage.isOnline()"
+        class="btn-toggle active batch-offline-btn">
+        <span class="material-symbols-outlined" style="font-size: 1rem;" [class.rotating]="isOfflineBatchDownloading">
+          {{ isOfflineBatchDownloading ? 'progress_activity' : 'download_for_offline' }}
+        </span>
+        <span>{{ isOfflineBatchDownloading ? 'Đang tải...' : 'Tải sẵn 5 chương tiếp' }}</span>
+      </button>
+      <small *ngIf="offlineBatchMessage" class="offline-batch-msg">{{ offlineBatchMessage }}</small>
+    </div>
   </div>
 
   <div *ngIf="isLoading" class="loader-container">
     <div class="spinner"></div>
+    <p class="loading-hint">Đang tải trang truyện...</p>
+  </div>
+
+  <!-- Error / Offline Empty State -->
+  <div *ngIf="!isLoading && loadError" class="reader-error-box card-glass">
+    <span class="material-symbols-outlined" style="font-size: 3rem; color: var(--accent);">
+      {{ offlineStorage.isOnline() ? 'cloud_off' : 'wifi_off' }}
+    </span>
+    <h3>{{ offlineStorage.isOnline() ? 'Không tải được chương' : 'Đang ngoại tuyến' }}</h3>
+    <p>{{ loadError }}</p>
+    <div class="reader-error-actions">
+      <button (click)="loadChapter(true)" class="btn-primary">Thử tải lại</button>
+      <a routerLink="/downloads" class="btn-secondary">Mở truyện đã tải</a>
+    </div>
   </div>
 
   <!-- Main Viewer Content -->
-  <main *ngIf="!isLoading && pages.length > 0" class="viewer-content" [style.filter]="'brightness(' + brightness + '%)'">
+  <main *ngIf="!isLoading && !loadError && pages.length > 0" class="viewer-content" [style.filter]="'brightness(' + brightness + '%)'">
     
     <!-- WEBTOON MODE (Vertical scrolling) -->
     <div *ngIf="mode === 'webtoon'" 
@@ -124,14 +172,28 @@
          [style.max-width.px]="webtoonWidth"
          [class.align-left]="alignment === 'left'"
          (click)="toggleChrome()">
-      <div *ngFor="let page of pages; let i = index" 
+      <div *ngFor="let page of pages; let i = index; trackBy: trackByPage" 
            class="page-wrapper"
+           [class.is-loading]="page.state === 'loading'"
+           [class.is-error]="page.state === 'error'"
            [attr.data-chapter-id]="page.chapterId"
            [attr.data-chapter-title]="page.chapterTitle">
-        <img [appSmartImg]="page.url" 
+        <div *ngIf="page.state === 'loading'" class="page-skeleton">
+          <span class="material-symbols-outlined rotating" style="font-size: 1.35rem;">progress_activity</span>
+          <span>Đang tải trang {{ i + 1 }}...</span>
+        </div>
+        <div *ngIf="page.state === 'error'" class="page-retry-box" (click)="retryPage(page, $event)">
+          <span class="material-symbols-outlined" style="font-size: 1.8rem; color: #f59e0b;">broken_image</span>
+          <span>Trang {{ i + 1 }} bị gián đoạn</span>
+          <button type="button" class="btn-secondary btn-retry-sm">Bấm để tải lại</button>
+        </div>
+        <img [appSmartImg]="page.url"
+             [imgPriority]="i < 4 ? 'high' : 'auto'"
+             [retryToken]="page.retryToken"
+             (imgState)="onPageImgState(page, $event)"
              [alt]="'Page ' + (i + 1)" 
              class="page-img"
-             loading="lazy">
+             [class.img-hidden]="page.state === 'error'">
       </div>
     </div>
 
@@ -146,7 +208,21 @@
         </button>
         
         <div class="manga-page-box" [class.align-left]="alignment === 'left'" (click)="onMangaTap($event)">
-          <img [appSmartImg]="pages[currentMangaPageIndex].url" [alt]="'Manga Page ' + (currentMangaPageIndex + 1)" class="manga-page-img">
+          <div *ngIf="pages[currentMangaPageIndex].state === 'loading'" class="manga-loading-overlay">
+            <div class="spinner"></div>
+          </div>
+          <div *ngIf="pages[currentMangaPageIndex].state === 'error'" class="page-retry-box" (click)="retryPage(pages[currentMangaPageIndex], $event)">
+            <span class="material-symbols-outlined" style="font-size: 2rem; color: #f59e0b;">broken_image</span>
+            <span>Trang {{ currentMangaPageIndex + 1 }} bị gián đoạn</span>
+            <button type="button" class="btn-secondary btn-retry-sm">Bấm để tải lại</button>
+          </div>
+          <img [appSmartImg]="pages[currentMangaPageIndex].url"
+               imgPriority="high"
+               [retryToken]="pages[currentMangaPageIndex].retryToken"
+               (imgState)="onPageImgState(pages[currentMangaPageIndex], $event)"
+               [alt]="'Manga Page ' + (currentMangaPageIndex + 1)"
+               class="manga-page-img"
+               [class.img-hidden]="pages[currentMangaPageIndex].state === 'error'">
           <div class="page-indicator">Trang {{ currentMangaPageIndex + 1 }} / {{ pages.length }}</div>
         </div>
  
@@ -158,15 +234,15 @@
 
     <!-- Bottom Navigation Footer -->
     <footer class="viewer-footer">
-      <button (click)="goToPrevChapter()" [disabled]="getCurrentChapterIndex() === 0" class="btn-secondary">Chương trước</button>
-      <button (click)="goToNextChapter()" [disabled]="getCurrentChapterIndex() === chapters.length - 1" class="btn-primary">Chương sau</button>
+      <button (click)="goToPrevChapter()" [disabled]="getCurrentChapterIndex() <= 0" class="btn-secondary">Chương trước</button>
+      <button (click)="goToNextChapter()" [disabled]="getCurrentChapterIndex() < 0 || getCurrentChapterIndex() >= chapters.length - 1" class="btn-primary">Chương sau</button>
     </footer>
 
   </main>
 
   <!-- Mobile Bottom Chapter Navigation Bar -->
   <div *ngIf="chapters.length > 0" class="mobile-reader-bar" [class.chrome-hidden]="!showChrome">
-    <button (click)="goToPrevChapter()" [disabled]="getCurrentChapterIndex() === 0" class="nav-arrow-btn mobile-ch-btn" title="Chương trước">
+    <button (click)="goToPrevChapter()" [disabled]="getCurrentChapterIndex() <= 0" class="nav-arrow-btn mobile-ch-btn" title="Chương trước">
       <span class="material-symbols-outlined">chevron_left</span>
     </button>
     <div class="select-wrapper mobile-select-wrap">
@@ -177,7 +253,7 @@
       </select>
       <span class="material-symbols-outlined dropdown-arrow">arrow_drop_down</span>
     </div>
-    <button (click)="goToNextChapter()" [disabled]="getCurrentChapterIndex() === chapters.length - 1" class="nav-arrow-btn mobile-ch-btn" title="Chương sau">
+    <button (click)="goToNextChapter()" [disabled]="getCurrentChapterIndex() < 0 || getCurrentChapterIndex() >= chapters.length - 1" class="nav-arrow-btn mobile-ch-btn" title="Chương sau">
       <span class="material-symbols-outlined">chevron_right</span>
     </button>
   </div>

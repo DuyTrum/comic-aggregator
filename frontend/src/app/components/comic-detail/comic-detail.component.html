@@ -2,6 +2,19 @@
   <div class="spinner"></div>
 </div>
 
+<div *ngIf="!isLoading && loadError" class="detail-container">
+  <a routerLink="/" class="back-link">
+    <span class="material-symbols-outlined back-icon" style="font-size: 1.1rem; vertical-align: middle; margin-right: 4px;">arrow_back</span>
+    <span>Quay lại trang chủ</span>
+  </a>
+  <div class="detail-section card-glass" style="text-align: center; display: flex; flex-direction: column; align-items: center; gap: 12px;">
+    <span class="material-symbols-outlined" style="font-size: 3rem; color: var(--accent);">wifi_off</span>
+    <h2>Không thể tải truyện</h2>
+    <p class="comic-description">{{ loadError }}</p>
+    <a routerLink="/downloads" class="btn-primary">Mở truyện đã tải offline</a>
+  </div>
+</div>
+
 <div *ngIf="!isLoading && comic" class="detail-container">
   <!-- Back button -->
   <a routerLink="/" class="back-link">
@@ -12,7 +25,7 @@
   <!-- Comic Info Header -->
   <div class="comic-header card-glass">
     <div class="cover-wrapper">
-      <img [appSmartImg]="comic.coverUrl" [alt]="comic.title" class="detail-cover">
+      <img [appSmartImg]="comic.coverUrl" [alt]="comic.title" imgPriority="high" class="detail-cover">
     </div>
     <div class="header-info">
       <span class="source-tag">{{ comic.source }}</span>
@@ -48,7 +61,7 @@
         </button>
 
         <!-- AI Story Recap (No Spoiler) Button -->
-        <button (click)="generateAiRecap()" [disabled]="isLoadingRecap" class="btn-secondary">
+        <button *ngIf="offlineStorage.isOnline()" (click)="generateAiRecap()" [disabled]="isLoadingRecap" class="btn-secondary">
           <span class="material-symbols-outlined btn-icon" [class.rotating]="isLoadingRecap">auto_awesome</span>
           <span>{{ isLoadingRecap ? 'AI đang tóm tắt...' : (lastReadProgress ? 'AI Nhắc cốt truyện' : 'AI Giới thiệu nhanh') }}</span>
         </button>
@@ -71,11 +84,11 @@
   <!-- Description Section -->
   <div class="detail-section card-glass">
     <h2 class="section-title">Tóm tắt nội dung</h2>
-    <p class="comic-description">{{ comic.description }}</p>
+    <p class="comic-description">{{ comic.description || 'Chưa có mô tả.' }}</p>
   </div>
 
   <!-- AI Similar Comics Section -->
-  <div class="detail-section card-glass">
+  <div *ngIf="offlineStorage.isOnline()" class="detail-section card-glass">
     <div class="similar-header-row">
       <h2 class="section-title" style="margin-bottom: 0;">Truyện tương tự (AI đề xuất)</h2>
       <button (click)="loadSimilarComics()" [disabled]="isLoadingSimilar" class="btn-secondary">
@@ -85,7 +98,7 @@
     </div>
 
     <p *ngIf="!isLoadingSimilar && similarComics.length === 0" class="similar-hint">
-      Bấm "Tìm truyện tương tự" để AI phân tích cốt truyện, phong cách của <strong>{{ comic.title }}</strong> và tự dò bản đọc trên 7 nguồn truyện.
+      Bấm "Tìm truyện tương tự" để AI phân tích cốt truyện, phong cách của <strong>{{ comic.title }}</strong> và tự dò bản đọc trên các nguồn truyện.
     </p>
 
     <div *ngIf="similarComics.length > 0" class="similar-list">
@@ -100,14 +113,14 @@
             (click)="searchSimilarOnSources(sim)"
             class="btn-secondary"
             style="padding: 6px 14px; font-size: 0.82rem;">
-            Dò trên 7 nguồn
+            Dò trên các nguồn
           </button>
         </div>
         <p class="similar-reason">{{ sim.reason }}</p>
 
         <div *ngIf="sim.isSearchingMatches" class="similar-searching">
           <span class="material-symbols-outlined rotating" style="font-size: 1rem;">progress_activity</span>
-          <span>Đang tìm bản đọc trên 7 nguồn...</span>
+          <span>Đang tìm bản đọc trên các nguồn...</span>
         </div>
 
         <div *ngIf="!sim.isSearchingMatches && sim.matchedComics && sim.matchedComics.length > 0" class="similar-matches-grid">
@@ -123,9 +136,43 @@
     </div>
   </div>
 
-  <!-- Chapters Section -->
+  <!-- Chapters Section with Batch Offline Download -->
   <div class="detail-section card-glass">
-    <h2 class="section-title">Danh sách chương ({{ chapters.length }})</h2>
+    <div class="chapters-header-row">
+      <div>
+        <h2 class="section-title" style="margin-bottom: 4px;">
+          Danh sách chương ({{ chapters.length }})
+        </h2>
+        <span *ngIf="getSavedChapterCount() > 0" class="offline-count-hint">
+          <span class="material-symbols-outlined" style="font-size: 0.95rem; vertical-align: middle;">offline_pin</span>
+          {{ getSavedChapterCount() }} chương sẵn sàng đọc offline trên thiết bị này
+        </span>
+      </div>
+
+      <!-- Batch Offline Download Toolbar -->
+      <div *ngIf="chapters.length > 0 && offlineStorage.isOnline()" class="batch-download-bar">
+        <ng-container *ngIf="!isBatchDownloading; else downloadingTpl">
+          <button (click)="downloadBatch(5)" class="btn-secondary btn-batch-sm" title="Tải nhanh 5 chương tiếp theo vào máy để đọc không cần mạng">
+            <span class="material-symbols-outlined" style="font-size: 1rem;">download_for_offline</span>
+            <span>Tải 5 chương</span>
+          </button>
+          <button (click)="downloadBatch(10)" class="btn-secondary btn-batch-sm">
+            <span>Tải 10 chương</span>
+          </button>
+          <button (click)="downloadBatch('all')" class="btn-secondary btn-batch-sm">
+            <span>Tải tất cả</span>
+          </button>
+        </ng-container>
+        <ng-template #downloadingTpl>
+          <button (click)="cancelBatchDownload()" class="btn-secondary btn-batch-stop">
+            <span class="material-symbols-outlined" style="font-size: 1rem;">stop_circle</span>
+            <span>Dừng tải</span>
+          </button>
+        </ng-template>
+      </div>
+    </div>
+
+    <p *ngIf="batchStatusText" class="batch-status-banner">{{ batchStatusText }}</p>
     
     <div *ngIf="chapters.length === 0" class="empty-chapters">
       <p>Không có chương nào khả dụng.</p>
@@ -135,35 +182,39 @@
       <a *ngFor="let chapter of chapters" 
          [routerLink]="['/read', comic.id, chapter.id]" 
          class="chapter-row"
-         [class.last-read]="lastReadProgress?.chapterId === chapter.id">
+         [class.last-read]="lastReadProgress?.chapterId === chapter.id"
+         [class.offline-unavailable]="!offlineStorage.isOnline() && getChapterDownloadState(chapter.id) === 'NONE'">
         <div class="chapter-row-left">
           <span class="chapter-title">{{ chapter.title }}</span>
           <span *ngIf="lastReadProgress?.chapterId === chapter.id" class="read-badge">Đang đọc dở</span>
+          <span *ngIf="getChapterDownloadState(chapter.id) === 'PINNED'" class="offline-ready-badge">Offline</span>
+          <span *ngIf="getChapterDownloadState(chapter.id) === 'CACHED'" class="cached-ready-badge" title="Tự lưu tạm lúc đọc">Đã đệm</span>
         </div>
         <div class="chapter-row-right">
-          <!-- Download Actions -->
-          <ng-container [ngSwitch]="downloadedChaptersMap.get(chapter.id)?.status">
-            <span *ngSwitchCase="'PENDING'" class="download-status pending" title="Đang chờ tải...">
-              <span class="material-symbols-outlined rotating" style="font-size: 1.1rem !important; vertical-align: middle; margin-right: 4px;">progress_activity</span>
-              <span>Chờ...</span>
-            </span>
-            <span *ngSwitchCase="'DOWNLOADING'" class="download-status downloading" title="Đang tải...">
+          <!-- Device Offline Download Actions -->
+          <ng-container [ngSwitch]="getChapterDownloadState(chapter.id)">
+            <span *ngSwitchCase="'DOWNLOADING'" class="download-status downloading" title="Đang tải về thiết bị...">
               <span class="material-symbols-outlined rotating" style="font-size: 1.1rem !important; vertical-align: middle; margin-right: 4px;">progress_activity</span>
               <span>{{ getDownloadPercent(chapter.id) }}%</span>
             </span>
-            <span *ngSwitchCase="'COMPLETED'" class="download-status completed" title="Đã tải xuống">
-              <span class="material-symbols-outlined" style="color: var(--success); font-size: 1.2rem !important; vertical-align: middle;">check_circle</span>
-              <button class="btn-delete-download" (click)="deleteDownload(chapter.id, $event)" title="Xóa bản tải">
+            <span *ngSwitchCase="'PINNED'" class="download-status completed" title="Đã lưu offline trên thiết bị">
+              <span class="material-symbols-outlined" style="color: #10B981; font-size: 1.2rem !important; vertical-align: middle;">offline_pin</span>
+              <button class="btn-delete-download" (click)="deleteDownload(chapter.id, $event)" title="Xóa khỏi thiết bị">
                 <span class="material-symbols-outlined" style="font-size: 1.1rem !important; color: var(--danger);">delete</span>
               </button>
             </span>
-            <span *ngSwitchCase="'FAILED'" class="download-status failed" title="Tải lỗi">
+            <span *ngSwitchCase="'CACHED'" class="download-status completed" title="Đã tự lưu đệm — bấm để giữ cố định">
+              <button class="btn-download" (click)="downloadChapter(chapter, $event)" title="Giữ cố định Offline (không bị xóa tự động)">
+                <span class="material-symbols-outlined" style="font-size: 1.1rem !important; color: #38bdf8;">push_pin</span>
+              </button>
+            </span>
+            <span *ngSwitchCase="'FAILED'" class="download-status failed" title="Tải lỗi - bấm thử lại">
               <span class="material-symbols-outlined" style="color: var(--danger); font-size: 1.2rem !important; vertical-align: middle;">cancel</span>
               <button class="btn-download" (click)="downloadChapter(chapter, $event)" title="Tải lại">
                 <span class="material-symbols-outlined" style="font-size: 1.1rem !important;">download</span>
               </button>
             </span>
-            <button *ngSwitchDefault class="btn-download" (click)="downloadChapter(chapter, $event)" title="Tải về máy">
+            <button *ngSwitchDefault class="btn-download" [disabled]="!offlineStorage.isOnline()" (click)="downloadChapter(chapter, $event)" title="Tải offline vào thiết bị">
               <span class="material-symbols-outlined" style="font-size: 1.1rem !important;">download</span>
             </button>
           </ng-container>

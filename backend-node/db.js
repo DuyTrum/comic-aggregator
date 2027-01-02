@@ -115,8 +115,7 @@ async function seedExtensions(extensionsDir) {
   if (diskJsFiles.length === 0) return;
 
   const builtins = [
-    { name: 'MangaDex', filename: 'mangadex.js', version: '1.0.0' },
-    { name: 'TruyenQQ', filename: 'truyenqq.js', version: '1.0.0' },
+    { name: 'TruyenQQ', filename: 'truyenqq.js', version: '1.1.0' },
     { name: 'NetTruyen', filename: 'nettruyen.js', version: '1.0.0' },
     { name: 'NhatTruyen', filename: 'nhattruyen.js', version: '1.0.0' },
     { name: 'DocTruyen3Q', filename: 'doctruyen3q.js', version: '1.0.0' },
@@ -130,8 +129,9 @@ async function seedExtensions(extensionsDir) {
   const tasks = [];
 
   for (const ext of dbExts.rows) {
-    const filePath = path.join(resolvedDir, `${ext.name.toLowerCase()}.js`);
-    if (ext.source_url && ext.source_url.startsWith('local://') && !fs.existsSync(filePath)) {
+    const lowerName = ext.name.toLowerCase();
+    const filePath = path.join(resolvedDir, `${lowerName}.js`);
+    if (lowerName === 'mangadex' || (ext.source_url && ext.source_url.startsWith('local://') && !fs.existsSync(filePath))) {
       tasks.push(pool.query('DELETE FROM extensions WHERE id = $1', [ext.id]));
     }
   }

@@ -1,9 +1,44 @@
 const fs = require('fs');
 const path = require('path');
 const vm = require('vm');
+const http = require('http');
+const https = require('https');
+const crypto = require('crypto');
 const axios = require('axios');
 const cheerio = require('cheerio');
 const { pool } = require('./db');
+
+const keepAliveHttpAgent = new http.Agent({ keepAlive: true, maxSockets: 64, keepAliveMsecs: 30000 });
+const keepAliveHttpsAgent = new https.Agent({ keepAlive: true, maxSockets: 64, keepAliveMsecs: 30000 });
+
+// Shared keep-alive axios instance exposed to extensions for faster TCP/TLS reuse
+const pooledAxios = axios.create({
+  httpAgent: keepAliveHttpAgent,
+  httpsAgent: keepAliveHttpsAgent,
+  timeout: 15000,
+});
+pooledAxios.create = (cfg = {}) =>
+  axios.create({
+    httpAgent: keepAliveHttpAgent,
+    httpsAgent: keepAliveHttpsAgent,
+    timeout: 15000,
+    ...cfg,
+  });
+
+const compiledCache = new Map();
+const MAX_COMPILED_CACHE = 32;
+
+function isTransientError(err) {
+  if (!err) return false;
+  const code = err.code || '';
+  if (['ECONNRESET', 'ETIMEDOUT', 'ECONNABORTED', 'EAI_AGAIN', 'EPIPE', 'ENOTFOUND'].includes(code)) {
+    return true;
+  }
+  const status = err.response && err.response.status;
+  if (status === 429 || (status >= 500 && status <= 599)) return true;
+  const msg = String(err.message || '');
+  return /timeout|socket hang up|ECONNRESET|502|503|504/i.test(msg);
+}
 
 /**
  * Compile and run an extension JS source string inside a lightweight Node.js VM context.
@@ -18,7 +53,7 @@ function loadExtensionFromCode(code, filename = 'extension.js') {
       error: (...args) => console.error(`[Sandbox:${filename}]`, ...args),
       warn: (...args) => console.warn(`[Sandbox:${filename}]`, ...args),
     },
-    axios,
+    axios: pooledAxios,
     cheerio,
     URL,
     URLSearchParams,
@@ -28,7 +63,7 @@ function loadExtensionFromCode(code, filename = 'extension.js') {
     module: moduleObj,
     exports: moduleObj.exports,
     require: (name) => {
-      if (name === 'axios') return axios;
+      if (name === 'axios') return pooledAxios;
       if (name === 'cheerio') return cheerio;
       throw new Error(`Module '${name}' is not allowed in this extension sandbox`);
     },
@@ -56,17 +91,27 @@ function validateExtensionCode(code, filename = 'temp.js') {
 }
 
 /**
- * Load extension code from disk first, falling back to PostgreSQL DB (useful in serverless/cloud).
+ * Load and cache compiled extension from disk first, falling back to PostgreSQL DB.
  */
-async function getExtensionCode(extensionsDir, extensionName) {
-  const cleanName = String(extensionName || 'MangaDex').replace(/[^a-zA-Z0-9_-]/g, '');
+async function getCompiledExtension(extensionsDir, extensionName) {
+  const cleanName = String(extensionName || 'TruyenQQ').replace(/[^a-zA-Z0-9_-]/g, '');
   const filePath = path.resolve(extensionsDir, `${cleanName.toLowerCase()}.js`);
 
   if (fs.existsSync(filePath)) {
-    return {
-      code: fs.readFileSync(filePath, 'utf8'),
-      filename: filePath,
-    };
+    const stat = fs.statSync(filePath);
+    const cacheKey = `file:${filePath}`;
+    const cached = compiledCache.get(cacheKey);
+    if (cached && cached.mtimeMs === stat.mtimeMs) {
+      return cached.ext;
+    }
+
+    const code = fs.readFileSync(filePath, 'utf8');
+    const ext = loadExtensionFromCode(code, filePath);
+    if (compiledCache.size >= MAX_COMPILED_CACHE) {
+      compiledCache.delete(compiledCache.keys().next().value);
+    }
+    compiledCache.set(cacheKey, { mtimeMs: stat.mtimeMs, ext });
+    return ext;
   }
 
   // Fallback to DB (e.g. cloud deployment with ephemeral filesystem)
@@ -75,21 +120,30 @@ async function getExtensionCode(extensionsDir, extensionName) {
     [cleanName]
   );
   if (result.rows.length > 0 && result.rows[0].js_code) {
-    return {
-      code: result.rows[0].js_code,
-      filename: `${cleanName.toLowerCase()}.js`,
-    };
+    const code = result.rows[0].js_code;
+    const hash = crypto.createHash('md5').update(code).digest('hex');
+    const cacheKey = `db:${cleanName.toLowerCase()}`;
+    const cached = compiledCache.get(cacheKey);
+    if (cached && cached.hash === hash) {
+      return cached.ext;
+    }
+
+    const ext = loadExtensionFromCode(code, `${cleanName.toLowerCase()}.js`);
+    if (compiledCache.size >= MAX_COMPILED_CACHE) {
+      compiledCache.delete(compiledCache.keys().next().value);
+    }
+    compiledCache.set(cacheKey, { hash, ext });
+    return ext;
   }
 
   throw new Error(`Extension '${extensionName}' not found on disk or in database`);
 }
 
 /**
- * Execute an extension method (getLatest, search, getDetail, getPages).
+ * Execute an extension method (getLatest, search, getDetail, getPages) with automatic transient retry.
  */
 async function runExtension(extensionsDir, extensionName, method, params = {}) {
-  const { code, filename } = await getExtensionCode(extensionsDir, extensionName);
-  const ext = loadExtensionFromCode(code, filename);
+  const ext = await getCompiledExtension(extensionsDir, extensionName);
 
   if (method === 'getMetadata') {
     return {
@@ -102,11 +156,26 @@ async function runExtension(extensionsDir, extensionName, method, params = {}) {
     throw new Error(`Method '${method}' is not implemented in extension '${extensionName}'`);
   }
 
-  return await ext[method](params);
+  let lastErr;
+  for (let attempt = 1; attempt <= 2; attempt++) {
+    try {
+      return await ext[method](params);
+    } catch (err) {
+      lastErr = err;
+      if (attempt < 2 && isTransientError(err)) {
+        await new Promise((r) => setTimeout(r, 350));
+        continue;
+      }
+      throw err;
+    }
+  }
+  throw lastErr;
 }
 
 module.exports = {
   loadExtensionFromCode,
   validateExtensionCode,
   runExtension,
+  keepAliveHttpAgent,
+  keepAliveHttpsAgent,
 };

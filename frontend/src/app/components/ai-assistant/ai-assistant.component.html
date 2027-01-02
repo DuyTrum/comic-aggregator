@@ -7,7 +7,7 @@
           <span class="material-symbols-outlined ai-sparkle">auto_awesome</span>
           <span>Trợ Lý AI Truyện Tranh</span>
         </h1>
-        <p>Gửi ảnh khung tranh (hoặc bấm <code>Ctrl + V</code>), mô tả cốt truyện mơ hồ, trò chuyện và nhận đề xuất hợp gu trên cả 7 nguồn.</p>
+        <p>Gửi ảnh khung tranh (hoặc bấm <code>Ctrl + V</code>), mô tả cốt truyện mơ hồ, trò chuyện và nhận đề xuất hợp gu trên các nguồn.</p>
       </div>
 
       <button (click)="showKeyPanel = !showKeyPanel" class="btn-secondary key-toggle-btn">
@@ -114,7 +114,7 @@
             <span class="material-symbols-outlined btn-icon" [class.rotating]="isIdentifying">
               {{ isIdentifying ? 'progress_activity' : 'auto_awesome' }}
             </span>
-            <span>{{ isIdentifying ? 'AI đang phân tích & dò 7 nguồn...' : 'Nhờ AI Tìm Truyện Ngay' }}</span>
+            <span>{{ isIdentifying ? 'AI đang phân tích & dò các nguồn...' : 'Nhờ AI Tìm Truyện Ngay' }}</span>
           </button>
         </div>
       </div>
@@ -145,7 +145,7 @@
             (click)="findLiveMatchesForCandidate(cand)"
             class="btn-secondary">
             <span class="material-symbols-outlined btn-icon">travel_explore</span>
-            <span>Dò trên 7 nguồn</span>
+            <span>Dò trên các nguồn</span>
           </button>
         </div>
 
@@ -154,7 +154,7 @@
         <!-- Live Matched Comics across the 7 sources -->
         <div *ngIf="cand.isSearchingMatches" class="matching-loader">
           <span class="material-symbols-outlined rotating">progress_activity</span>
-          <span>Đang tìm bản đọc trên 7 nguồn truyện...</span>
+          <span>Đang tìm bản đọc trên các nguồn truyện...</span>
         </div>
 
         <div *ngIf="!cand.isSearchingMatches && cand.matchedComics && cand.matchedComics.length > 0" class="matched-strip">
@@ -274,7 +274,7 @@
             (click)="findLiveMatchesForCandidate(rec)"
             class="btn-secondary">
             <span class="material-symbols-outlined btn-icon">travel_explore</span>
-            <span>Tìm trên 7 nguồn</span>
+            <span>Tìm trên các nguồn</span>
           </button>
         </div>
 
@@ -282,7 +282,7 @@
 
         <div *ngIf="rec.isSearchingMatches" class="matching-loader">
           <span class="material-symbols-outlined rotating">progress_activity</span>
-          <span>Đang tìm bản đọc trên 7 nguồn...</span>
+          <span>Đang tìm bản đọc trên các nguồn...</span>
         </div>
 
         <div *ngIf="!rec.isSearchingMatches && rec.matchedComics && rec.matchedComics.length > 0" class="matched-strip">
@@ -305,7 +305,7 @@
 <div *ngIf="quickSearchModalTitle" class="modal-backdrop" (click)="closeQuickSearch()">
   <div class="quick-search-modal card-glass" (click)="$event.stopPropagation()">
     <div class="qs-header">
-      <h3>Kết quả trên 7 nguồn: "{{ quickSearchModalTitle }}"</h3>
+      <h3>Kết quả trên các nguồn: "{{ quickSearchModalTitle }}"</h3>
       <button (click)="closeQuickSearch()" class="btn-remove-img static-btn">
         <span class="material-symbols-outlined">close</span>
       </button>
@@ -313,7 +313,7 @@
 
     <div *ngIf="isQuickSearching" class="matching-loader">
       <span class="material-symbols-outlined rotating">progress_activity</span>
-      <span>Đang quét đồng thời trên cả 7 nguồn truyện...</span>
+      <span>Đang quét đồng thời trên các nguồn truyện...</span>
     </div>
 
     <div *ngIf="!isQuickSearching && quickSearchResults.length === 0" class="empty-qs">

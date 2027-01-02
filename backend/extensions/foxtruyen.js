@@ -179,14 +179,22 @@ module.exports = {
     const res = await axios.get(url, { headers: HEADERS, timeout: 15000 });
     const $ = cheerio.load(res.data);
 
-    const pages = [];
-    $('.page-chapter img, .chapter_content img, .content_detail img').each((_, el) => {
-      const src =
-        $(el).attr('data-original') || $(el).attr('data-src') || $(el).attr('src') || '';
-      if (src && src.startsWith('http') && !pages.includes(src)) {
-        pages.push(src);
-      }
-    });
+      const pages = [];
+      $('.page-chapter img, .chapter_content img, .content_detail img').each((_, el) => {
+        const src = (
+          $(el).attr('data-original') || $(el).attr('data-src') || $(el).attr('src') || ''
+        ).trim();
+        const lower = src.toLowerCase();
+        if (
+          src &&
+          src.startsWith('http') &&
+          !lower.includes('/template/frontend/images/banner') &&
+          !lower.includes('logo') &&
+          !pages.includes(src)
+        ) {
+          pages.push(src);
+        }
+      });
 
     return pages;
   },
