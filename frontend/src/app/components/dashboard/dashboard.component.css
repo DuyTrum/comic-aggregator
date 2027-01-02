@@ -36,10 +36,18 @@
 .search-form {
   display: flex;
   gap: 12px;
+  align-items: center;
 }
 
 .search-input {
   font-size: 1rem;
+  flex: 1;
+  min-width: 0;
+}
+
+.search-submit-btn {
+  white-space: nowrap;
+  flex-shrink: 0;
 }
 
 /* Comics Grid Section */
@@ -95,14 +103,14 @@
   position: absolute;
   bottom: 12px;
   left: 12px;
-  background-color: rgba(10, 10, 15, 0.75);
+  background-color: rgba(43, 36, 30, 0.84);
   backdrop-filter: blur(4px);
-  color: var(--accent);
+  color: #fffdf9;
   padding: 4px 8px;
   border-radius: var(--radius-md);
   font-size: 0.75rem;
   font-weight: 600;
-  border: 1px solid rgba(139, 92, 246, 0.2);
+  border: 1px solid rgba(255, 253, 249, 0.18);
 }
 
 .comic-info {
@@ -213,9 +221,9 @@
 }
 
 .select-field {
-  background-color: var(--bg-tertiary);
+  background-color: var(--bg-elevated);
   color: var(--text-primary);
-  border: 1px solid var(--border);
+  border: 1px solid var(--border-strong);
   padding: 8px 16px;
   border-radius: var(--radius-md);
   outline: none;
@@ -228,7 +236,7 @@
 
 .select-field:focus {
   border-color: var(--accent);
-  box-shadow: 0 0 0 2px rgba(139, 92, 246, 0.25);
+  box-shadow: 0 0 0 3px var(--accent-glow);
 }
 
 .ext-manager-btn {
@@ -240,8 +248,8 @@
 /* Extension Management Panel */
 .extension-panel {
   padding: 20px;
-  background-color: rgba(15, 15, 25, 0.5) !important;
-  border: 1px solid rgba(255, 255, 255, 0.05);
+  background-color: var(--bg-primary) !important;
+  border: 1px solid var(--border);
   border-radius: var(--radius-lg);
   display: flex;
   flex-direction: column;
@@ -335,9 +343,9 @@
 }
 
 .default-badge {
-  background-color: rgba(139, 92, 246, 0.15);
-  color: var(--accent);
-  border: 1px solid rgba(139, 92, 246, 0.3);
+  background-color: var(--accent-glow);
+  color: var(--accent-hover);
+  border: 1px solid rgba(184, 101, 53, 0.3);
   padding: 2px 8px;
   border-radius: var(--radius-sm);
   font-size: 0.75rem;
@@ -352,16 +360,16 @@
 
 .filter-toggle-btn.active {
   background-color: var(--accent) !important;
-  color: var(--text-primary) !important;
+  color: var(--on-accent) !important;
   border-color: var(--accent) !important;
-  box-shadow: 0 0 10px var(--accent-glow);
+  box-shadow: 0 4px 12px var(--accent-glow);
 }
 
 /* Filter Panel Styling */
 .filter-panel {
   padding: 20px;
-  background-color: rgba(15, 15, 25, 0.6) !important;
-  border: 1px solid rgba(255, 255, 255, 0.05);
+  background-color: var(--bg-primary) !important;
+  border: 1px solid var(--border);
   border-radius: var(--radius-lg);
   display: flex;
   flex-direction: column;
@@ -430,7 +438,7 @@
 
 .genre-tag-btn.active {
   background-color: var(--accent);
-  color: var(--text-primary);
+  color: var(--on-accent);
   border-color: var(--accent);
   box-shadow: 0 2px 8px var(--accent-glow);
 }
@@ -624,8 +632,8 @@
   gap: 12px;
   padding: 14px 18px;
   margin-bottom: 18px;
-  border: 1px solid rgba(245, 158, 11, 0.35);
-  background: rgba(245, 158, 11, 0.08);
+  border: 1px solid #f0c987;
+  background: #fef6e4;
 }
 
 .source-error-text {

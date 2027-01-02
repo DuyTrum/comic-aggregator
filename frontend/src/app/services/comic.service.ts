@@ -334,6 +334,10 @@ export class ComicService {
             this.lastBrowseError.set(
               `Nguồn ${sourceName} đang chặn IP máy chủ cloud (403). Hãy chọn TruyenQQ / MangaPill hoặc chạy bản local/Android.`
             );
+          } else if (sourceName === 'TruyenQQ') {
+            this.lastBrowseError.set(
+              'Không thể tải danh sách từ TruyenQQ. Vui lòng kiểm tra kết nối mạng hoặc máy chủ rồi thử lại.'
+            );
           } else {
             this.lastBrowseError.set(
               `Không thể tải danh sách từ ${sourceName}. Hãy thử lại hoặc chuyển sang TruyenQQ.`

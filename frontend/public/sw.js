@@ -1,11 +1,11 @@
-const SHELL_CACHE = 'comaggref-shell-v2';
+const SHELL_CACHE = 'comaggref-shell-v3';
 const FONT_CACHE = 'comaggref-fonts-v1';
 const SHELL_ASSETS = [
   '/',
   '/index.html',
   '/manifest.webmanifest',
   '/favicon.png',
-  '/dinosaur_logo.png',
+  '/logo.png',
   '/icons/icon-192.png',
   '/icons/icon-512.png'
 ];

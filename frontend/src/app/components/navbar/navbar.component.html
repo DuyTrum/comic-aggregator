@@ -1,7 +1,7 @@
 <header *ngIf="!isReaderPage()" class="navbar-container">
   <div class="nav-content">
     <a routerLink="/" class="logo-link">
-      <img src="dinosaur_logo.png" alt="Logo" class="logo-img">
+      <img src="logo.png" alt="Logo" class="logo-img">
       <span class="logo-text">Comic<span class="highlight">Aggregator</span></span>
     </a>
 
@@ -12,13 +12,13 @@
       </a>
       <a routerLink="/ai" class="nav-link ai-nav-link" routerLinkActive="active">
         <span class="material-symbols-outlined nav-icon">auto_awesome</span>
-        <span>AI Tìm Truyện</span>
+        <span>Trợ lý AI</span>
       </a>
       <a *ngIf="authService.isAuthenticated()" routerLink="/library" class="nav-link" routerLinkActive="active">
         <span class="material-symbols-outlined nav-icon">auto_stories</span>
         <span>Thư viện</span>
-        <span *ngIf="comicService.totalUnreadCount() > 0" class="nav-badge-unread">
-          {{ comicService.totalUnreadCount() }}
+        <span *ngIf="comicService.totalUnreadCount() > 0" class="nav-badge-unread" [title]="comicService.totalUnreadCount() + ' chương chưa đọc'">
+          {{ comicService.totalUnreadCount() > 99 ? '99+' : comicService.totalUnreadCount() }}
         </span>
       </a>
       <a routerLink="/history" class="nav-link" routerLinkActive="active">
@@ -145,10 +145,12 @@
       </button>
 
       <ng-container *ngIf="authService.isAuthenticated(); else guestTpl">
-        <span class="user-greeting">Hi, <strong>{{ authService.currentUser()?.username }}</strong></span>
-        <button (click)="logout()" class="btn-secondary btn-compact hide-xs-text" title="Đăng xuất">
-          <span class="material-symbols-outlined show-mobile-only" style="font-size: 1.15rem;">logout</span>
-          <span class="hide-xs-label">Đăng xuất</span>
+        <span class="user-greeting" [title]="authService.currentUser()?.username">
+          Hi, <strong>{{ authService.currentUser()?.username }}</strong>
+        </span>
+        <button (click)="logout()" class="btn-secondary btn-compact btn-logout" title="Đăng xuất">
+          <span class="material-symbols-outlined logout-icon" style="font-size: 1.1rem;">logout</span>
+          <span class="logout-label">Đăng xuất</span>
         </button>
       </ng-container>
       <ng-template #guestTpl>
@@ -178,7 +180,9 @@
   <a *ngIf="authService.isAuthenticated()" routerLink="/library" class="mobile-tab" routerLinkActive="active">
     <span class="material-symbols-outlined">auto_stories</span>
     <span>Thư viện</span>
-    <span *ngIf="comicService.totalUnreadCount() > 0" class="mobile-badge">{{ comicService.totalUnreadCount() }}</span>
+    <span *ngIf="comicService.totalUnreadCount() > 0" class="mobile-badge">
+      {{ comicService.totalUnreadCount() > 99 ? '99+' : comicService.totalUnreadCount() }}
+    </span>
   </a>
   <a routerLink="/history" class="mobile-tab" routerLinkActive="active">
     <span class="material-symbols-outlined">history</span>

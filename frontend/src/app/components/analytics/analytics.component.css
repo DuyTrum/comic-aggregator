@@ -44,20 +44,20 @@
 
 .metric-card:hover {
   transform: translateY(-3px);
-  box-shadow: 0 10px 20px rgba(139, 92, 246, 0.1);
-  border-color: rgba(139, 92, 246, 0.3);
+  box-shadow: var(--shadow-hover);
+  border-color: rgba(184, 101, 53, 0.35);
 }
 
 .metric-icon {
   font-size: 2.2rem;
-  background: rgba(139, 92, 246, 0.1);
+  background: var(--accent-glow);
   width: 60px;
   height: 60px;
   display: flex;
   justify-content: center;
   align-items: center;
   border-radius: var(--radius-md);
-  border: 1px solid rgba(139, 92, 246, 0.2);
+  border: 1px solid rgba(184, 101, 53, 0.22);
 }
 
 .metric-info {
@@ -143,14 +143,14 @@
 .progress-bar-fill {
   height: 100%;
   border-radius: 5px;
-  background: linear-gradient(90deg, var(--accent) 0%, #a78bfa 100%);
-  box-shadow: 0 0 8px rgba(139, 92, 246, 0.5);
+  background: linear-gradient(90deg, var(--accent) 0%, var(--accent-soft) 100%);
+  box-shadow: 0 0 8px var(--accent-glow);
   transition: width 1s cubic-bezier(0.1, 0.8, 0.3, 1);
 }
 
 .progress-bar-fill.source-color {
-  background: linear-gradient(90deg, #3b82f6 0%, #60a5fa 100%);
-  box-shadow: 0 0 8px rgba(59, 130, 246, 0.5);
+  background: linear-gradient(90deg, #2a7d5b 0%, #48a67d 100%);
+  box-shadow: 0 0 8px rgba(42, 125, 91, 0.25);
 }
 
 /* Recent Reads */

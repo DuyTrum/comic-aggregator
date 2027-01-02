@@ -40,7 +40,7 @@ export class ViewerComponent implements OnInit, OnDestroy {
   brightness = 100;
   showSettings = false;
   showChrome = true;
-  theme: 'black' | 'dark' | 'sepia' | 'light' = 'black';
+  theme: 'black' | 'dark' | 'sepia' | 'light' = 'sepia';
   webtoonWidth = 800;
   alignment: 'center' | 'left' = 'center';
 

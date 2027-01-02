@@ -1,9 +1,9 @@
 .viewer-layout {
   min-height: 100vh;
-  background-color: #000000;
+  background-color: #f4ecd8;
   display: flex;
   flex-direction: column;
-  color: var(--text-primary);
+  color: #2b241e;
   transition: filter 0.1s ease;
 }
 
@@ -11,10 +11,10 @@
 .viewer-header {
   min-height: calc(60px + env(safe-area-inset-top, 0px));
   height: auto;
-  background-color: rgba(10, 10, 15, 0.95);
+  background-color: rgba(18, 18, 24, 0.95);
   backdrop-filter: blur(12px);
   -webkit-backdrop-filter: blur(12px);
-  border-bottom: 1px solid var(--border);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.1);
   display: flex;
   justify-content: space-between;
   align-items: center;
@@ -198,7 +198,9 @@
   display: flex;
   flex-direction: column;
   gap: 16px;
-  background-color: rgba(18, 18, 26, 0.98);
+  background-color: var(--bg-secondary) !important;
+  color: var(--text-primary);
+  transform: none !important;
 }
 
 .settings-option {
@@ -221,18 +223,19 @@
 .btn-toggle {
   flex: 1;
   background-color: var(--bg-primary);
-  border: 1px solid var(--border);
+  border: 1px solid var(--border-strong);
   color: var(--text-secondary);
   padding: 8px;
   border-radius: var(--radius-md);
   cursor: pointer;
   transition: var(--transition);
   font-size: 0.85rem;
+  font-weight: 500;
 }
 
 .btn-toggle.active {
   background-color: var(--accent);
-  color: var(--text-primary);
+  color: var(--on-accent);
   border-color: var(--accent);
 }
 
@@ -365,7 +368,7 @@
 
 .settings-btn {
   background-color: var(--accent) !important;
-  color: var(--text-primary) !important;
+  color: var(--on-accent) !important;
   border: none !important;
   font-size: 0.9rem;
   padding: 8px 16px;
@@ -506,54 +509,108 @@
   transition: background-color 0.3s ease, color 0.3s ease;
 }
 
-/* 1. Black Theme (Default) */
+/* 1. Black Theme */
 .viewer-layout.theme-black {
   background-color: #000000;
-  color: var(--text-primary);
+  color: #f3f4f6;
+}
+.viewer-layout.theme-black .viewer-header {
+  background-color: rgba(10, 10, 15, 0.95);
+  border-bottom-color: #27272f;
+  color: #f3f4f6;
+}
+.viewer-layout.theme-black .viewer-header .back-btn,
+.viewer-layout.theme-black .viewer-header .comic-name,
+.viewer-layout.theme-black .viewer-header .nav-arrow-btn {
+  color: #f3f4f6;
+}
+.viewer-layout.theme-black .chapter-select {
+  background-color: #1f1f27;
+  color: #f3f4f6;
+  border-color: #353542;
+}
+.viewer-layout.theme-black .viewer-header .btn-secondary:not(.settings-btn),
+.viewer-layout.theme-black .viewer-footer .btn-secondary {
+  background-color: rgba(255, 255, 255, 0.08);
+  color: #f3f4f6;
+  border-color: rgba(255, 255, 255, 0.16);
+}
+.viewer-layout.theme-black .mobile-reader-bar {
+  background-color: rgba(10, 10, 15, 0.96);
+  border-top-color: #27272f;
+}
+.viewer-layout.theme-black .mobile-reader-bar .nav-arrow-btn {
+  color: #f3f4f6;
 }
 
 /* 2. Dark Theme */
 .viewer-layout.theme-dark {
   background-color: #12121a;
-  color: var(--text-primary);
+  color: #f3f4f6;
 }
 .viewer-layout.theme-dark .viewer-header {
   background-color: rgba(18, 18, 26, 0.95);
+  border-bottom-color: #2b2b38;
+  color: #f3f4f6;
+}
+.viewer-layout.theme-dark .viewer-header .back-btn,
+.viewer-layout.theme-dark .viewer-header .comic-name,
+.viewer-layout.theme-dark .viewer-header .nav-arrow-btn {
+  color: #f3f4f6;
+}
+.viewer-layout.theme-dark .chapter-select {
+  background-color: #22222f;
+  color: #f3f4f6;
+  border-color: #353547;
+}
+.viewer-layout.theme-dark .viewer-header .btn-secondary:not(.settings-btn),
+.viewer-layout.theme-dark .viewer-footer .btn-secondary {
+  background-color: rgba(255, 255, 255, 0.08);
+  color: #f3f4f6;
+  border-color: rgba(255, 255, 255, 0.16);
 }
 .viewer-layout.theme-dark .viewer-footer {
   background-color: #12121a;
+  border-top-color: #2b2b38;
+}
+.viewer-layout.theme-dark .mobile-reader-bar {
+  background-color: rgba(18, 18, 26, 0.96);
+  border-top-color: #2b2b38;
+}
+.viewer-layout.theme-dark .mobile-reader-bar .nav-arrow-btn {
+  color: #f3f4f6;
 }
 
-/* 3. Sepia Theme */
+/* 3. Sepia / Warm White-Beige Theme (Default) */
 .viewer-layout.theme-sepia {
-  background-color: #f4ecd8;
-  color: #433422;
+  background-color: #f7f3ec;
+  color: #2b241e;
 }
 .viewer-layout.theme-sepia .viewer-header {
-  background-color: rgba(240, 230, 208, 0.96);
-  border-bottom-color: #d8cdb4;
-  color: #433422;
+  background-color: rgba(255, 253, 249, 0.96);
+  border-bottom-color: #e5dccf;
+  color: #2b241e;
 }
 .viewer-layout.theme-sepia .viewer-header .back-btn,
 .viewer-layout.theme-sepia .viewer-header .comic-name,
 .viewer-layout.theme-sepia .viewer-header .nav-arrow-btn {
-  color: #433422;
+  color: #2b241e;
 }
 .viewer-layout.theme-sepia .viewer-header .nav-arrow-btn:hover:not(:disabled) {
-  background-color: rgba(67, 52, 34, 0.1);
+  background-color: rgba(184, 101, 53, 0.1);
   color: var(--accent);
 }
 .viewer-layout.theme-sepia .viewer-footer {
-  background-color: #f4ecd8;
-  border-top-color: #d8cdb4;
+  background-color: #f7f3ec;
+  border-top-color: #e5dccf;
 }
 .viewer-layout.theme-sepia .viewer-footer .btn-secondary {
-  background-color: rgba(67, 52, 34, 0.08);
-  border-color: #d8cdb4;
-  color: #433422;
+  background-color: #fffdf9;
+  border-color: #d5c9b8;
+  color: #2b241e;
 }
 .viewer-layout.theme-sepia .viewer-footer .btn-secondary:hover {
-  background-color: rgba(67, 52, 34, 0.15);
+  background-color: #efe8dc;
 }
 
 /* 4. Light Theme */
@@ -810,9 +867,9 @@
   border-radius: 20px;
   font-size: 0.72rem;
   font-weight: 600;
-  background: rgba(16, 185, 129, 0.16);
-  color: #34d399;
-  border: 1px solid rgba(16, 185, 129, 0.35);
+  background: rgba(36, 120, 88, 0.14);
+  color: var(--success);
+  border: 1px solid rgba(36, 120, 88, 0.35);
   flex-shrink: 0;
 }
 
@@ -822,9 +879,9 @@
 }
 
 .offline-save-btn.saved {
-  border-color: rgba(16, 185, 129, 0.45);
-  color: #34d399;
-  background: rgba(16, 185, 129, 0.12);
+  border-color: rgba(36, 120, 88, 0.45);
+  color: var(--success);
+  background: rgba(36, 120, 88, 0.12);
 }
 
 .settings-offline-box {
@@ -841,7 +898,7 @@
 
 .offline-batch-msg {
   font-size: 0.78rem;
-  color: #6ee7b7;
+  color: var(--success);
   line-height: 1.4;
 }
 

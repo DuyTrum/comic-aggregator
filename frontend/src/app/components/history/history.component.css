@@ -62,14 +62,13 @@
 }
 
 .spinner {
-  border: 3px solid rgba(139, 92, 246, 0.1);
+  border: 3px solid var(--border);
   border-top: 3px solid var(--accent);
   border-radius: 50%;
   width: 50px;
   height: 50px;
   animation: spin 1s cubic-bezier(0.5, 0.1, 0.5, 0.9) infinite;
   margin: 0 auto 20px;
-  box-shadow: 0 0 15px var(--accent-glow);
 }
 
 @keyframes spin {
@@ -87,16 +86,14 @@
 .empty-state {
   text-align: center;
   padding: 100px 20px;
-  background: rgba(18, 18, 26, 0.4);
+  background: var(--bg-secondary);
   border-radius: var(--radius-lg);
-  border: 1px dashed var(--border);
-  backdrop-filter: blur(8px);
+  border: 1px dashed var(--border-strong);
 }
 
 .empty-icon {
   font-size: 72px;
   margin-bottom: 24px;
-  filter: drop-shadow(0 0 20px rgba(139, 92, 246, 0.3));
   animation: float 3s ease-in-out infinite;
 }
 
@@ -120,7 +117,7 @@
 
 .primary-btn {
   background: var(--accent);
-  color: var(--text-primary);
+  color: var(--on-accent);
   border: none;
   padding: 12px 32px;
   border-radius: 50px;
@@ -145,9 +142,8 @@
 }
 
 .history-card {
-  background: rgba(18, 18, 26, 0.7);
-  backdrop-filter: blur(16px);
-  border: 1px solid rgba(255, 255, 255, 0.05);
+  background: var(--bg-secondary);
+  border: 1px solid var(--border);
   border-radius: var(--radius-lg);
   overflow: hidden;
   box-shadow: var(--shadow-premium);
@@ -158,8 +154,8 @@
 
 .history-card:hover {
   border-color: var(--accent);
-  transform: translateY(-6px);
-  box-shadow: 0 15px 35px rgba(139, 92, 246, 0.15);
+  transform: translateY(-5px);
+  box-shadow: var(--shadow-hover);
 }
 
 .card-image {
@@ -196,10 +192,10 @@
 
 .source-badge {
   align-self: flex-start;
-  background: rgba(139, 92, 246, 0.85);
+  background: rgba(184, 101, 53, 0.92);
   backdrop-filter: blur(4px);
-  color: var(--text-primary);
-  padding: 6px 14px;
+  color: var(--on-accent);
+  padding: 5px 12px;
   border-radius: 50px;
   font-size: 11px;
   font-weight: 700;
@@ -239,8 +235,8 @@
 
 .chapter-badge {
   display: inline-block;
-  background: rgba(255, 255, 255, 0.05);
-  border: 1px solid rgba(255, 255, 255, 0.08);
+  background: var(--bg-tertiary);
+  border: 1px solid var(--border);
   color: var(--text-primary);
   padding: 6px 12px;
   border-radius: var(--radius-md);
@@ -267,7 +263,7 @@
 .continue-btn {
   flex: 1;
   background: var(--accent);
-  color: var(--text-primary);
+  color: var(--on-accent);
   border: none;
   padding: 12px;
   border-radius: var(--radius-md);
